@@ -12,6 +12,7 @@ biblioteca estándar y git: sirve en un PC y en un runner de CI.
 Sin texto de conversaciones ni contenido de archivos fuera de comandos y nombres de
 dependencias. Las líneas con forma de credencial se descartan (y IGNUS las rechaza igual).
 """
+
 import argparse
 import collections
 import json
@@ -23,21 +24,32 @@ import tempfile
 
 # Misma guarda que mcp/ignus/contexto.py de coipo_mcp (IGNUS vuelve a validar al recibir).
 _SECRETO = re.compile(
-    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}"      # JWT
-    r"|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}"                     # GitHub
-    r"|\bsk-[A-Za-z0-9_-]{20,}"                                            # claves sk-
-    r"|\bAKIA[0-9A-Z]{16}\b"                                               # AWS
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}"  # JWT
+    r"|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{20,}"  # GitHub
+    r"|\bsk-[A-Za-z0-9_-]{20,}"  # claves sk-
+    r"|\bAKIA[0-9A-Z]{16}\b"  # AWS
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|(?i:\bbearer\s+[A-Za-z0-9._~+/-]{20,})"
-    r"|(?i:(?:password|passwd|clave|token|secret|api[_-]?key)\s*[=:]\s*['\"]?[^\s'\"]{8,})")
+    r"|(?i:(?:password|passwd|clave|token|secret|api[_-]?key)\s*[=:]\s*['\"]?[^\s'\"]{8,})"
+)
 
-TOPE = {"arbol": 6000, "comandos": 4000, "jueces": 2500, "dependencias": 2500,
-        "mas_modificados": 1500}
+TOPE = {
+    "arbol": 6000,
+    "comandos": 4000,
+    "jueces": 2500,
+    "dependencias": 2500,
+    "mas_modificados": 1500,
+}
 
 
 def git(repo, *args):
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    r = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     return r.stdout if r.returncode == 0 else ""
 
 
@@ -47,7 +59,7 @@ def cortar(texto, n):
 
 
 def limpio(lineas):
-    return [l for l in lineas if not _SECRETO.search(l)]
+    return [linea for linea in lineas if not _SECRETO.search(linea)]
 
 
 def nombre_repo(repo):
@@ -67,14 +79,15 @@ def arbol(archivos):
         if len(partes) > 2:
             dirs["/".join(partes[:2]) + "/"] += 1
     lineas = [f"{len(archivos)} archivos versionados", "raíz: " + ", ".join(raiz[:40])]
-    lineas += [f"{d} ({n})" for d, n in sorted(dirs.items())
-               if d.count("/") == 1 or n >= 3][:150]
+    lineas += [f"{d} ({n})" for d, n in sorted(dirs.items()) if d.count("/") == 1 or n >= 3][:150]
     return "\n".join(lineas)
 
 
 _BLOQUE = re.compile(r"```[a-zA-Z]*\n(.*?)```", re.S)
-_CMD = re.compile(r"^\s*(python3?|py |pip|npm|npx|node|pnpm|yarn|docker|make|pytest|uv |go |"
-                  r"cargo|bash|sh |\./|git |gh |uvicorn|streamlit)")
+_CMD = re.compile(
+    r"^\s*(python3?|py |pip|npm|npx|node|pnpm|yarn|docker|make|pytest|uv |go |"
+    r"cargo|bash|sh |\./|git |gh |uvicorn|streamlit)"
+)
 
 
 def comandos(repo):
@@ -85,8 +98,12 @@ def comandos(repo):
         if not f.is_file():
             continue
         texto = f.read_text(encoding="utf-8", errors="replace")
-        lineas = [l.rstrip() for b in _BLOQUE.findall(texto) for l in b.splitlines()
-                  if _CMD.match(l)]
+        lineas = [
+            linea.rstrip()
+            for b in _BLOQUE.findall(texto)
+            for linea in b.splitlines()
+            if _CMD.match(linea)
+        ]
         if lineas:
             salida.append(f"[{nombre}]")
             salida += list(dict.fromkeys(limpio(lineas)))[:40]
@@ -102,9 +119,11 @@ def dependencias(repo, archivos):
         f = pathlib.Path(repo) / a
         try:
             if base.startswith("requirements") and base.endswith(".txt"):
-                nombres = [re.split(r"[<>=~!\[; ]", l.strip())[0] for l in
-                           f.read_text(encoding="utf-8", errors="replace").splitlines()
-                           if l.strip() and not l.lstrip().startswith(("#", "-"))]
+                nombres = [
+                    re.split(r"[<>=~!\[; ]", linea.strip())[0]
+                    for linea in f.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if linea.strip() and not linea.lstrip().startswith(("#", "-"))
+                ]
                 salida.append(f"{a}: " + ", ".join(nombres[:60]))
             elif base == "package.json":
                 d = json.loads(f.read_text(encoding="utf-8", errors="replace"))
@@ -112,10 +131,15 @@ def dependencias(repo, archivos):
                     if d.get(k):
                         salida.append(f"{a} {k}: " + ", ".join(list(d[k])[:60]))
             elif base == "pyproject.toml":
-                m = re.search(r"dependencies\s*=\s*\[(.*?)\]", f.read_text(
-                    encoding="utf-8", errors="replace"), re.S)
+                m = re.search(
+                    r"dependencies\s*=\s*\[(.*?)\]",
+                    f.read_text(encoding="utf-8", errors="replace"),
+                    re.S,
+                )
                 if m:
-                    salida.append(f"{a}: " + ", ".join(re.findall(r'"([A-Za-z0-9_.-]+)', m.group(1))))
+                    salida.append(
+                        f"{a}: " + ", ".join(re.findall(r'"([A-Za-z0-9_.-]+)', m.group(1)))
+                    )
         except (OSError, ValueError):
             continue
     return "\n".join(limpio(salida)) or "(sin requirements/package.json/pyproject)"
@@ -123,27 +147,40 @@ def dependencias(repo, archivos):
 
 def mas_modificados(repo):
     salida = git(repo, "log", "--since=120.days", "--name-only", "--format=")
-    c = collections.Counter(l for l in salida.splitlines() if l.strip())
+    c = collections.Counter(linea for linea in salida.splitlines() if linea.strip())
     return "\n".join(f"{n:4d} {a}" for a, n in c.most_common(20)) or "(sin commits en 120 días)"
 
 
 def jueces(repo, ruta_jueces):
     if not ruta_jueces:
         ci = [p for p in (pathlib.Path(repo) / ".github" / "workflows").glob("*.y*ml")]
-        usa = [p.name for p in ci if "coipo_jueces" in p.read_text(encoding="utf-8",
-                                                                    errors="replace")]
-        return (f"usa coipo_jueces en {', '.join(usa)}" if usa
-                else "no llama a coipo_jueces en su CI") + " (jueces no ejecutados aquí)"
+        usa = [
+            p.name for p in ci if "coipo_jueces" in p.read_text(encoding="utf-8", errors="replace")
+        ]
+        return (
+            f"usa coipo_jueces en {', '.join(usa)}" if usa else "no llama a coipo_jueces en su CI"
+        ) + " (jueces no ejecutados aquí)"
     with tempfile.TemporaryDirectory() as t:
         salida = pathlib.Path(t) / "h.json"
-        subprocess.run([sys.executable, str(pathlib.Path(ruta_jueces) / "jueces" / "correr.py"),
-                        "--repo", str(repo), "--json", str(salida)],
-                       capture_output=True, timeout=300)
+        subprocess.run(
+            [
+                sys.executable,
+                str(pathlib.Path(ruta_jueces) / "jueces" / "correr.py"),
+                "--repo",
+                str(repo),
+                "--json",
+                str(salida),
+            ],
+            capture_output=True,
+            timeout=300,
+        )
         if not salida.is_file():
             return "los jueces no terminaron"
         d = json.loads(salida.read_text(encoding="utf-8"))
-    lineas = [f"bloqueantes={d.get('bloqueantes')} avisos={d.get('avisos')} "
-              f"supresiones={d.get('supresiones')}"]
+    lineas = [
+        f"bloqueantes={d.get('bloqueantes')} avisos={d.get('avisos')} "
+        f"supresiones={d.get('supresiones')}"
+    ]
     for r in d.get("resultados") or []:
         if r.get("veredicto") != "OK":
             h = (r.get("hallazgos") or [{}])[0]
@@ -158,13 +195,20 @@ def resumir(repo, ruta_jueces=None):
     if not commit:
         raise ValueError(f"{repo} no es un repositorio git con commits")
     archivos = [a for a in git(repo, "ls-files").splitlines() if a]
-    datos = {"arbol": arbol(archivos), "comandos": comandos(repo),
-             "jueces": jueces(repo, ruta_jueces),
-             "dependencias": dependencias(repo, archivos),
-             "mas_modificados": mas_modificados(repo)}
+    datos = {
+        "arbol": arbol(archivos),
+        "comandos": comandos(repo),
+        "jueces": jueces(repo, ruta_jueces),
+        "dependencias": dependencias(repo, archivos),
+        "mas_modificados": mas_modificados(repo),
+    }
     datos = {k: cortar(v, TOPE[k]) for k, v in datos.items()}
-    return {"repo": nombre_repo(repo), "commit": commit,
-            "rama": git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()[:80], **datos}
+    return {
+        "repo": nombre_repo(repo),
+        "commit": commit,
+        "rama": git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()[:80],
+        **datos,
+    }
 
 
 def main():
@@ -187,8 +231,7 @@ def main():
         if not a.registrar:
             print(json.dumps(r, ensure_ascii=False, indent=1))
             continue
-        res = herramientas.ejecutar("repo_resumen_guardar",
-                                    {**r, "neo4j_instance": a.instancia})[0]
+        res = herramientas.ejecutar("repo_resumen_guardar", {**r, "neo4j_instance": a.instancia})[0]
         if res.get("success"):
             print(f"ok    {r['repo']:40s} {r['commit'][:7]} {tam:6d} B")
         else:
