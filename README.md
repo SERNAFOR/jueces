@@ -172,7 +172,7 @@ el `DEUDA.md` de la app.
 Se cuentan con `ls jueces/j*.py`, y esta lista la comprueba
 `tests/test_coherencia_documentos.py`: `j01_despliegue`, `j02_identidad`,
 `j05_cors`, `j06_config`, `j08_rsync`, `j09_secretos`, `j11_salud`, `j12_semilla`,
-`j13_interfaz`, `j14_construccion` y `j16_codigo`. **Qué comprueba cada uno, con qué
+`j13_interfaz`, `j14_construccion`, `j16_codigo` y `j17_seguridad`. **Qué comprueba cada uno, con qué
 código, qué documento lo respalda y con qué severidad está en [`REGLAS.md`](REGLAS.md),
 y sólo ahí.** Hasta el 2026-11-21 había aquí una tabla con los códigos de cada juez, y
 se había separado del catálogo: no nombraba `SEM-2`, `MAQ-1`, `FAB-9` ni `COD-4`, ni el
