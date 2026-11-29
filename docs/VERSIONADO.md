@@ -885,6 +885,66 @@ rojos y las caídas van en una tanda `v2.x` propia; los falsos verdes entran pri
 AVISA, con su radio medido, y pasan a BLOQUEA en `v3` (decisión de Luis Monsalve del
 2026-11-25).
 
+### `v2.0.26`, 2026-11-26 — el lock, con los healthchecks de R7
+
+> **Entrada reconstruida el 2026-11-29 desde git.** El tag se publicó sin ella, y
+> `tests/test_coherencia_documentos.py` estaba en rojo desde ese día por eso mismo: la
+> barrera del 2026-11-25 funcionó, y nadie la miró antes de publicar.
+
+Tag anotado de Luis, del 2026-11-26 a las 17:35, sobre
+`8a98f9c7239ab3c18eab0852e847ccecf2f75c08` (mensaje: «semilla.lock resellado: R7,
+healthchecks cada 60 s»). El tag anterior es `v2.0.25` (`9de642c`). Lo que entra es un solo
+commit, `8a98f9c`: el resellado por la tanda R7 de la fábrica (healthchecks cada 60 s con
+`start_interval` 5 s, `start_period` 60 s y 3 reintentos, `8ff2342` de
+`coipo_master_produccion`). En el lock cambia una huella, la de
+`docker-compose.fragmento.yml`, y el lock anterior entra al historial como el bloque
+`vigente_hasta: 2026-11-26`, que pasa de 20 a 21 bloques. No toca ningún juez.
+
+**Radio: no quedó escrito.** Por las reglas, sin haberlo medido para esta entrada: una
+aplicación con el fragmento anterior coincide con el historial y sale «atrasada»
+(`SEM-1` AVISA).
+
+### `v2.0.27`, 2026-11-29 — `j17_seguridad` y el lock de la tanda de seguridad
+
+Autorizada por Luis Monsalve el 2026-11-29 (fusionar, resellar y mover `v2`).
+**Reversión:** antes de este tag `v2` apuntaba a
+`8a98f9c7239ab3c18eab0852e847ccecf2f75c08` (`v2.0.26`).
+
+Lo que entra, después de `v2.0.26`:
+
+- **`j17_seguridad`** (`SEG-1` a `SEG-4`; `6b416dd`, `af2a4b1`): compose endurecido,
+  plantilla del `.env` del servidor, lock de Python con hashes y orígenes extra de la CSP
+  en `frontend/nginx-origenes.conf`. Fuente: `docs/ESTANDAR_SEGURIDAD.md` de la fábrica,
+  ya en su `main` (`2923f25`). **BLOQUEA en lo sembrado desde el 2026-11-30**
+  (`VIGENCIA`, el día siguiente a la fusión de la fábrica: una app sembrada el 2026-11-29
+  desde el `main` anterior dice `fabrica: 2026-11-29` sin tener nada de esto) y AVISA en lo
+  anterior. `comun_yaml.partir_puerto` es la lectura de un `ports:` que comparten `j02` y
+  `j17`.
+- **`j13` acepta `[data-theme=dark]`** (`93fee54`, fusionado en `main` el 2026-11-27 con
+  `1c4b01f` y sin publicar hasta hoy): quita un falso positivo; lo que sólo se ve gracias a
+  `dark` y deja tokens sin redefinir AVISA, y bloquea sólo en lo sembrado desde el
+  2026-11-26.
+- **El lock resellado** desde `main` de la fábrica (`2923f25`, la tanda de seguridad): de
+  69 a 90 piezas, 21 nuevas, 25 cambiadas y ninguna retirada; el lock anterior entra al
+  historial como el bloque `vigente_hasta: 2026-11-29`, que pasa de 21 a 22 bloques.
+- Esta entrada y la de `v2.0.26`.
+
+**Por qué `v2.x` y no `v3`**: `j17` bloquea sólo lo sembrado desde un día que todavía no
+llegó, y en la calibración de la rama (92 clones del disco) dio 0 `BLOQUEA`, 18 con avisos
+y 74 `NO_APLICA`. El resellado deja atrasado a lo ya sembrado, que con el historial sólo
+avisa.
+
+**Radio, medido con `flota/consumidores.py`** el 2026-11-29: sobre la organización entera
+antes de resellar (34 consumidores del gate, 2 en `bloqueante`, ninguno sembrado) y, con el
+lock y el historial ya escritos, sobre las 21 sembradas que `j12` juzga más
+`coipo_calificaciones_incendio`: **ninguna frena un despliegue**. 19 sólo AVISAN
+(atrasadas, o una ruta propia que la semilla selló después) y 2 tienen un `BLOQUEA` en
+`advisory` que no viene de este lock: `coipo_api` (`backend/tests/conftest.py` y
+`test_la_semilla_importa.py`) y `coipo_informe_sapif` (`backend/Dockerfile`) no coinciden
+con ninguna versión publicada. El historial nuevo contiene el lock de `v2.0.26`, así que
+tampoco coincidían antes de resellar: ya estaban editadas (INFERIDO de cómo compara `j12`;
+la medición no imprime el veredicto contra el lock anterior).
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
