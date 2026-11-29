@@ -52,6 +52,7 @@ from comun_yaml import (  # noqa: E402,F401  (reexportados: los jueces los impor
     _sin_comentario,
     carga_yaml,
     numero_de_linea,
+    partir_puerto,
 )
 
 # --------------------------------------------------------------------------

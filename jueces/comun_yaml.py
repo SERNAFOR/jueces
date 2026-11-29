@@ -404,6 +404,31 @@ def _plegar(cuerpo: list[str]) -> str:
     return "\n".join(parrafos)
 
 
+def partir_puerto(spec: str) -> list[str]:
+    """Un `ports:` corto partido por los `:` que NO están dentro de `${...}` ni de `[...]`.
+
+    `[IP:]HOST:CONTENEDOR`: `127.0.0.1:${APP_PORT:?falta}:8000` da tres trozos, no
+    cinco, y `[::1]:8080:80` también. Vivía en `j02` como `_trozos`; desde el 2026-11-29
+    la usa además `j17` (SEG-1, ¿en qué interfaz se publica?) y por eso está aquí: dos
+    copias de la misma lectura se separan, y entonces dos jueces leen distinto el mismo
+    `ports:`."""
+    trozos: list[str] = []
+    actual: list[str] = []
+    profundidad = 0
+    for i, ch in enumerate(spec):
+        if ch in "{[" and (ch == "[" or spec[i - 1 : i] == "$"):
+            profundidad += 1
+        elif ch in "}]" and profundidad:
+            profundidad -= 1
+        elif ch == ":" and not profundidad:
+            trozos.append("".join(actual))
+            actual = []
+            continue
+        actual.append(ch)
+    trozos.append("".join(actual))
+    return trozos
+
+
 def numero_de_linea(texto: str, aguja: str) -> int | None:
     """Primera línea que contiene `aguja`. Para anclar hallazgos.
 

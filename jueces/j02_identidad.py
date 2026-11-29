@@ -52,6 +52,7 @@ from comun import (  # noqa: E402
     carga_yaml,
     ejecutar,
     numero_de_linea,
+    partir_puerto,
     suprimido,
 )
 
@@ -74,23 +75,6 @@ VARIABLE = re.compile(
 )
 
 
-def _trozos(spec: str) -> list[str]:
-    """`spec` partido por los `:` que NO están dentro de `${...}` ni de `[...]` (IPv6)."""
-    trozos, actual, profundidad = [], [], 0
-    for i, ch in enumerate(spec):
-        if ch in "{[" and (ch == "[" or spec[i - 1 : i] == "$"):
-            profundidad += 1
-        elif ch in "}]" and profundidad:
-            profundidad -= 1
-        elif ch == ":" and not profundidad:
-            trozos.append("".join(actual))
-            actual = []
-            continue
-        actual.append(ch)
-    trozos.append("".join(actual))
-    return trozos
-
-
 def _lado_host(valor: object) -> str | None:
     """El lado del HOST de un `ports:`, que es el que colisiona entre apps.
 
@@ -105,7 +89,7 @@ def _lado_host(valor: object) -> str | None:
     `[IP:]HOST:CONTENEDOR[/protocolo]`.
     """
     v = PROTOCOLO.sub("", str(valor).strip().strip('"').strip("'"))
-    trozos = _trozos(v)
+    trozos = partir_puerto(v)
     if len(trozos) < 2 or not trozos[-1].isdigit():
         return None  # `8000` a secas: expone al contenedor, no al host
     return trozos[-2] or None
