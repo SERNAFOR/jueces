@@ -848,7 +848,7 @@ Lo que entra: la tanda de abajo (antes «Sin publicar») y `83f85ce`, que agrega
 `.github/workflows/resumen.yml`, un reusable **aparte** (pide `id-token: write`) que corre
 `resumen/resumir_repo.py` y manda el resumen a `POST /repo-resumen` de IGNUS con el token
 OIDC de GitHub Actions, sin secretos. Probado de punta a punta el 2026-11-26 desde
-`Sud-Austral/test-actions` (HTTP 200). **Radio: cero** para quien no lo llame: es un archivo
+`SERNAFOR/test-actions` (HTTP 200). **Radio: cero** para quien no lo llame: es un archivo
 nuevo y sólo corre en las apps que agreguen el job `resumen`.
 
 Tanda «coherencia y barreras» (2026-11-25), tras una auditoría del repositorio entero. Un

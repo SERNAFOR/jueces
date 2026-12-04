@@ -34,7 +34,7 @@ con un veredicto de cuatro estados.
 El sistema resuelve un problema de propagación: las reglas de despliegue, configuración, seguridad,
 interfaz y mantenibilidad de las aplicaciones de la flota estaban escritas en guías que se copiaban
 de repositorio en repositorio y divergían. Los jueces no se copian: cada aplicación los invoca por
-referencia (`uses: Sud-Austral/coipo_jueces/.github/workflows/verificar.yml@v2`), de modo que una
+referencia (`uses: SERNAFOR/coipo_jueces/.github/workflows/verificar.yml@v2`), de modo que una
 corrección publicada llega a todas las aplicaciones en su siguiente ejecución de integración
 continua.
 
@@ -141,7 +141,7 @@ declarada es `v2`; en el clon leído existen los tags `v1`, `v1.0.0`, `v1.0.1`, 
 `v2.0.0` a `v2.0.20`. Hasta el 2026-11-21, `v2`, `v2.0.19` y `origin/main` apuntaban al mismo
 commit (`26301b9`, del 2026-11-14); ese día se publicó `v2.0.20` con lo que `docs/VERSIONADO.md`
 listaba en «Sin publicar», y `v2` pasó a apuntarle. El 2026-11-22 se publicó `v2.0.21` —el lock con los hooks de Claude Code que siembra la semilla y la vigencia por pieza de `j12`— y `v2` pasó a apuntarle. El procedimiento de publicación vive en `coipo_master_produccion` y no en
-este repositorio. La organización de GitHub que aparece en el `uses:` es `Sud-Austral`.
+este repositorio. La organización de GitHub que aparece en el `uses:` es `SERNAFOR`.
 
 ### 3.2. Autenticación y matriz de roles
 

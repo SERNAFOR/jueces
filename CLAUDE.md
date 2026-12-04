@@ -1,7 +1,7 @@
 # coipo_jueces — guía para agentes
 
 ## Qué es
-Verificadores ejecutables (Python, solo biblioteca estándar) de la flota COIPO / CONAF. Se distribuyen como **workflow reusable** (`.github/workflows/verificar.yml`, consumido con `uses: Sud-Austral/coipo_jueces/.github/workflows/verificar.yml@v2`), nunca por copia. Repositorio **público a propósito**. Más contexto: [`README.md`](README.md), [`docs/ERS.md`](docs/ERS.md).
+Verificadores ejecutables (Python, solo biblioteca estándar) de la flota COIPO / CONAF. Se distribuyen como **workflow reusable** (`.github/workflows/verificar.yml`, consumido con `uses: SERNAFOR/coipo_jueces/.github/workflows/verificar.yml@v2`), nunca por copia. Repositorio **público a propósito**. Más contexto: [`README.md`](README.md), [`docs/ERS.md`](docs/ERS.md).
 
 ## Estructura
 - `jueces/`: `comun.py` (severidades, veredicto de cuatro estados, supresiones, `Repo` con `indice_roto()` y `sin_indice()`), `comun_yaml.py` (el parser YAML de los compose), `comun_semilla.py` (las claves `adopta:`, `fabrica:`, `maqueta:` y `ajeno:` de `.semilla`, con su semántica única), `comun_auditoria.py` (lo que mira `AUD-1`), `comun_zen.py` (lo que mira `COD-5`), `comun_seguridad.py` (lo que leen `SEG-1` a `SEG-4`: compose, plantilla del `.env`, lock y orígenes de la CSP), `historial_semilla.py` (lee `semilla.lock.historial` y dice desde cuándo rige cada pieza), `correr.py` (orquestador) y los jueces `jNN_*.py` (j01, j02, j05, j06, j08, j09, j11, j12, j13, j14, j16, j17). Se cuentan con `ls jueces/j*.py`.
