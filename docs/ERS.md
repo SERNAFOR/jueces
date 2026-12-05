@@ -34,7 +34,7 @@ con un veredicto de cuatro estados.
 El sistema resuelve un problema de propagación: las reglas de despliegue, configuración, seguridad,
 interfaz y mantenibilidad de las aplicaciones de la flota estaban escritas en guías que se copiaban
 de repositorio en repositorio y divergían. Los jueces no se copian: cada aplicación los invoca por
-referencia (`uses: SERNAFOR/coipo_jueces/.github/workflows/verificar.yml@v2`), de modo que una
+referencia (`uses: SERNAFOR/jueces/.github/workflows/verificar.yml@v2`), de modo que una
 corrección publicada llega a todas las aplicaciones en su siguiente ejecución de integración
 continua.
 

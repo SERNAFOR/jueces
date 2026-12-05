@@ -3,7 +3,7 @@
 # Se invoca desde el ci.yml de cada app, como un job más:
 #
 #     resumen:
-#       uses: SERNAFOR/coipo_jueces/.github/workflows/resumen.yml@v2
+#       uses: SERNAFOR/jueces/.github/workflows/resumen.yml@v2
 #       permissions:
 #         contents: read
 #         id-token: write     # el permiso que la app concede; sin él no se puede usar
@@ -58,7 +58,7 @@ jobs:
       - name: Generador y jueces
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 · 2026-09-05
         with:
-          repository: SERNAFOR/coipo_jueces
+          repository: SERNAFOR/jueces
           ref: ${{ inputs.ref_jueces }}
           path: .coipo_jueces
           fetch-depth: 1

@@ -3,7 +3,7 @@
 # Se invoca desde el ci.yml de cada app:
 #
 #     jueces:
-#       uses: SERNAFOR/coipo_jueces/.github/workflows/verificar.yml@v2
+#       uses: SERNAFOR/jueces/.github/workflows/verificar.yml@v2
 #       with:
 #         modo: advisory        # advisory | bloqueante
 #         perfil: aplicacion    # aplicacion | encuadre_operativo
@@ -162,7 +162,7 @@ jobs:
       - name: Los jueces
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 · 2026-09-05
         with:
-          repository: SERNAFOR/coipo_jueces
+          repository: SERNAFOR/jueces
           ref: ${{ steps.motor.outputs.ref }}
           path: .coipo_jueces
           fetch-depth: 1
