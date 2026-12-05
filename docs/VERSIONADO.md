@@ -945,6 +945,41 @@ con ninguna versión publicada. El historial nuevo contiene el lock de `v2.0.26`
 tampoco coincidían antes de resellar: ya estaban editadas (INFERIDO de cómo compara `j12`;
 la medición no imprime el veredicto contra el lock anterior).
 
+### `v2.0.28`, 2026-12-03 — la copia de SERNAFOR se descarga a sí misma (sólo SERNAFOR)
+
+Existe **sólo en la copia de SERNAFOR** de este repositorio; en `Sud-Austral/coipo_jueces`
+la última sigue siendo `v2.0.27`. Se publicó durante las pruebas de la migración a SERNAFOR
+y quedó **sin esta entrada**: la suite propia estuvo en rojo por eso
+(`test_coherencia_documentos`) hasta el 2026-12-05.
+
+Lo que entra, después de `v2.0.27`: los dos resellos de la semilla que `main` ya traía
+(`e00cb4d`, `guard_bd` veta también `172.31.2.44`; `7aff9da`, nginx con
+`proxy_connect_timeout 5s`) y `8c93af0`: el segundo checkout de `verificar.yml` descarga
+los jueces de la organización SERNAFOR y no de Sud-Austral.
+
+**`v2` NO se movió**: en la copia de SERNAFOR sigue en `7e89a13`. Quien llame con
+`uses: ...@v2.0.28` y **sin** `ref_jueces` ejecuta el YAML de `v2.0.28` con el motor de
+`v2`, o sea, sin esos dos resellos. Es el defecto de las dos mitades de más abajo, y fue
+lo que hizo `SERNAFOR/usuarios` (el IAM) desde su migración hasta el 2026-12-05.
+
+### `v2.0.29`, 2026-12-05 — el repositorio se llama `jueces` en SERNAFOR (sólo SERNAFOR)
+
+Pedido por Luis Monsalve el 2026-12-05: `SERNAFOR/coipo_jueces` pasó a llamarse
+`SERNAFOR/jueces` (en SERNAFOR los repositorios pierden el prefijo `coipo_`).
+
+Lo que entra, después de `v2.0.28`:
+
+- `verificar.yml` y `resumen.yml` descargan los jueces de `SERNAFOR/jueces`. GitHub
+  redirige el nombre viejo al clonar, pero **no** en un `uses:`: quien llame al reusable
+  tiene que escribir `SERNAFOR/jueces/.github/workflows/verificar.yml@...`.
+- `resumen/resumir_repo.py` reconoce la llamada por la ruta del reusable y no por la
+  cadena `coipo_jueces`, que con el nombre nuevo daba «no llama»
+  (`tests/test_resumen_nombre_del_repo.py`).
+- Esta entrada y la de `v2.0.28`.
+
+No cambia ningún juez ni el lock. **`v2` NO se movió** (sigue en `7e89a13`): quien quiera
+este motor pasa `ref_jueces: v2.0.29` junto al `uses: ...@v2.0.29`.
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la

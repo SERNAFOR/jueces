@@ -151,14 +151,21 @@ def mas_modificados(repo):
     return "\n".join(f"{n:4d} {a}" for a, n in c.most_common(20)) or "(sin commits en 120 días)"
 
 
+LLAMADA_A_LOS_JUECES = re.compile(r"/(?:coipo_)?jueces/\.github/workflows/")
+
+
 def jueces(repo, ruta_jueces):
     if not ruta_jueces:
         ci = [p for p in (pathlib.Path(repo) / ".github" / "workflows").glob("*.y*ml")]
+        # El repositorio se llama `coipo_jueces` en Sud-Austral y `jueces` en SERNAFOR
+        # (renombrado el 2026-12-05): lo que identifica la llamada es la ruta del reusable.
         usa = [
-            p.name for p in ci if "coipo_jueces" in p.read_text(encoding="utf-8", errors="replace")
+            p.name
+            for p in ci
+            if LLAMADA_A_LOS_JUECES.search(p.read_text(encoding="utf-8", errors="replace"))
         ]
         return (
-            f"usa coipo_jueces en {', '.join(usa)}" if usa else "no llama a coipo_jueces en su CI"
+            f"usa los jueces en {', '.join(usa)}" if usa else "no llama a los jueces en su CI"
         ) + " (jueces no ejecutados aquí)"
     with tempfile.TemporaryDirectory() as t:
         salida = pathlib.Path(t) / "h.json"
