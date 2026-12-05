@@ -945,22 +945,41 @@ con ninguna versión publicada. El historial nuevo contiene el lock de `v2.0.26`
 tampoco coincidían antes de resellar: ya estaban editadas (INFERIDO de cómo compara `j12`;
 la medición no imprime el veredicto contra el lock anterior).
 
-### `v2.0.28`, 2026-12-03 — la copia de SERNAFOR se descarga a sí misma (sólo SERNAFOR)
+### `v2.0.28`, 2026-12-05 — el lock, tras la migración de la base a vm4
 
-Existe **sólo en la copia de SERNAFOR** de este repositorio; en `Sud-Austral/coipo_jueces`
-la última sigue siendo `v2.0.27`. Se publicó durante las pruebas de la migración a SERNAFOR
-y quedó **sin esta entrada**: la suite propia estuvo en rojo por eso
-(`test_coherencia_documentos`) hasta el 2026-12-05.
+Autorizada por Luis Monsalve el 2026-12-05 (publicar y mover `v2`).
+**Reversión:** antes de este tag `v2` apuntaba a
+`7e89a138cdf29a` (`v2.0.27`).
 
-Lo que entra, después de `v2.0.27`: los dos resellos de la semilla que `main` ya traía
-(`e00cb4d`, `guard_bd` veta también `172.31.2.44`; `7aff9da`, nginx con
-`proxy_connect_timeout 5s`) y `8c93af0`: el segundo checkout de `verificar.yml` descarga
-los jueces de la organización SERNAFOR y no de Sud-Austral.
+Lo que entra, después de `v2.0.27`: sólo el lock, resellado dos veces desde `main` de la
+fábrica.
 
-**`v2` NO se movió**: en la copia de SERNAFOR sigue en `7e89a13`. Quien llame con
-`uses: ...@v2.0.28` y **sin** `ref_jueces` ejecuta el YAML de `v2.0.28` con el motor de
-`v2`, o sea, sin esos dos resellos. Es el defecto de las dos mitades de más abajo, y fue
-lo que hizo `SERNAFOR/usuarios` (el IAM) desde su migración hasta el 2026-12-05.
+- **`e00cb4d`**: `guard_bd.py` veta también `172.31.2.44`, la base de la flota desde el
+  2026-12-02 (vm4), y conserva `172.31.2.40` (vm1 sigue de respaldo).
+- **`7aff9da`**: el nginx de la semilla con `proxy_connect_timeout 5s` (fábrica `6a41dd5`).
+- Esta entrada.
+
+**Por qué `v2.x`**: ningún juez cambia y el lock anterior entra al historial, así que lo
+que hoy coincide con él pasa a «atrasada», que sólo AVISA.
+
+**Radio, medido el 2026-12-04 y el 2026-12-05.** Primero, con los jueces de `v2` y los de
+`main` sobre los 23 consumidores clonados en el disco: ninguno pasa de verde a rojo. Los 16
+que salían en rojo lo estaban igual con `v2`, y con `main` 5 de ellos pierden `BLOQUEA` de
+`SEM-1` (las piezas que la migración había editado a mano y que el lock nuevo ya trae).
+Después, con `flota/consumidores.py --lock-candidato` (36 consumidores del gate, 3 en
+`bloqueante`): **ninguna frena un despliegue**, 19 sólo AVISAN y 4 tienen un `SEM-1` en
+`advisory` que ya tenían con el lock de `v2.0.27`. `sellar.py --comprobar`: lock al día
+(90 archivos). Suite: 555 pruebas OK. Calibración inversa: exit 0.
+
+**En la copia de SERNAFOR, `v2.0.28` es otro commit.** Allí el tag se publicó el
+2026-12-03, durante las pruebas de la migración a SERNAFOR y antes que el de Sud-Austral, y
+apunta a `8c93af0`: los mismos jueces y el mismo lock que aquí, más un cambio que sólo vale
+allá (el segundo checkout de `verificar.yml` descarga los jueces de la organización
+SERNAFOR). Se publicó **sin entrada en este archivo** y con la suite propia en rojo por
+eso (`test_coherencia_documentos`), hasta el 2026-12-05. Y allí **`v2` no se movió**: sigue
+en `7e89a13` (`v2.0.27`), así que quien llame con `uses: ...@v2.0.28` y sin `ref_jueces`
+ejecuta el YAML de `v2.0.28` con el motor anterior, sin los dos resellos. Fue lo que hizo
+`SERNAFOR/usuarios` (el IAM) desde su migración.
 
 ### `v2.0.29`, 2026-12-05 — el repositorio se llama `jueces` en SERNAFOR (sólo SERNAFOR)
 
@@ -975,10 +994,16 @@ Lo que entra, después de `v2.0.28`:
 - `resumen/resumir_repo.py` reconoce la llamada por la ruta del reusable y no por la
   cadena `coipo_jueces`, que con el nombre nuevo daba «no llama»
   (`tests/test_resumen_nombre_del_repo.py`).
-- Esta entrada y la de `v2.0.28`.
+- Esta entrada.
 
-No cambia ningún juez ni el lock. **`v2` NO se movió** (sigue en `7e89a13`): quien quiera
-este motor pasa `ref_jueces: v2.0.29` junto al `uses: ...@v2.0.29`.
+- La entrada de `v2.0.28` que Sud-Austral publicó el 2026-12-05 (`e87be4c`), traída tal
+  cual, y la nota de arriba sobre el `v2.0.28` de SERNAFOR.
+
+No cambia ningún juez ni el lock: son los de `v2.0.28`. **La numeración se separa aquí**:
+`v2.0.29` existe sólo en SERNAFOR, y si Sud-Austral publica su propio `v2.0.29` será
+otro contenido. **`v2` NO se movió** en SERNAFOR (sigue en `7e89a13`, mientras en
+Sud-Austral apunta a `v2.0.28`): quien quiera este motor pasa `ref_jueces: v2.0.29`
+junto al `uses: ...@v2.0.29`.
 
 ### Migrar a una mayor nueva
 
