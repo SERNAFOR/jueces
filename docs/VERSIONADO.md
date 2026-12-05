@@ -1007,7 +1007,7 @@ otro contenido.
 por Luis Monsalve ese día: «mover `v2` en SERNAFOR a la versión nueva, como se hace en
 Sud-Austral»). El texto que quedó dentro del tag `v2.0.29` dice todavía que `v2` no se
 había movido: se escribió antes de la decisión. **Reversión:** antes `v2` apuntaba a
-`7e89a138cdf29a` (`v2.0.27`). Quien quiera congelar las dos mitades pasa
+`7e89a1301d70c91c6ab54eda875444c4b56a6133` (`v2.0.27`). Quien quiera congelar las dos mitades pasa
 `ref_jueces: v2.0.29` junto al `uses: ...@v2.0.29`.
 
 ### Migrar a una mayor nueva
