@@ -945,6 +945,32 @@ con ninguna versión publicada. El historial nuevo contiene el lock de `v2.0.26`
 tampoco coincidían antes de resellar: ya estaban editadas (INFERIDO de cómo compara `j12`;
 la medición no imprime el veredicto contra el lock anterior).
 
+### `v2.0.28`, 2026-12-05 — el lock, tras la migración de la base a vm4
+
+Autorizada por Luis Monsalve el 2026-12-05 (publicar y mover `v2`).
+**Reversión:** antes de este tag `v2` apuntaba a
+`7e89a138cdf29a` (`v2.0.27`).
+
+Lo que entra, después de `v2.0.27`: sólo el lock, resellado dos veces desde `main` de la
+fábrica.
+
+- **`e00cb4d`**: `guard_bd.py` veta también `172.31.2.44`, la base de la flota desde el
+  2026-12-02 (vm4), y conserva `172.31.2.40` (vm1 sigue de respaldo).
+- **`7aff9da`**: el nginx de la semilla con `proxy_connect_timeout 5s` (fábrica `6a41dd5`).
+- Esta entrada.
+
+**Por qué `v2.x`**: ningún juez cambia y el lock anterior entra al historial, así que lo
+que hoy coincide con él pasa a «atrasada», que sólo AVISA.
+
+**Radio, medido el 2026-12-04 y el 2026-12-05.** Primero, con los jueces de `v2` y los de
+`main` sobre los 23 consumidores clonados en el disco: ninguno pasa de verde a rojo. Los 16
+que salían en rojo lo estaban igual con `v2`, y con `main` 5 de ellos pierden `BLOQUEA` de
+`SEM-1` (las piezas que la migración había editado a mano y que el lock nuevo ya trae).
+Después, con `flota/consumidores.py --lock-candidato` (36 consumidores del gate, 3 en
+`bloqueante`): **ninguna frena un despliegue**, 19 sólo AVISAN y 4 tienen un `SEM-1` en
+`advisory` que ya tenían con el lock de `v2.0.27`. `sellar.py --comprobar`: lock al día
+(90 archivos). Suite: 555 pruebas OK. Calibración inversa: exit 0.
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
