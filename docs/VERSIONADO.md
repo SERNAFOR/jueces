@@ -1048,6 +1048,22 @@ calibración inversa (`--perfil encuadre_operativo --modo bloqueante`) con salid
 **Mover `v2` a esta versión exige la autorización expresa de Luis Monsalve** (política,
 punto 3): al preparar esta entrada no se había dado.
 
+**Publicada el 2026-12-06** (autorizado por Luis Monsalve ese día: «Sí, publicar»).
+`v2.0.30` es el tag anotado `3d1e1f6` sobre el commit `637297f`, y `v2` se reapuntó a
+ese **commit** (no al objeto tag). El texto que quedó dentro del tag dice que la
+autorización no se había dado: se escribió antes de la decisión. **Reversión:** antes
+`v2` apuntaba a `86ded08b0924dcd9b48c25c7798776bed3bfca06` (`v2.0.29`). La vigencia de
+la lectura nueva de `FAB-9` (2026-12-08) es posterior a la publicación, como exige la
+enmienda del 2026-10-25.
+
+> **Sin protecciones en SERNAFOR (medido el 2026-12-06).** `SERNAFOR/jueces` no tiene
+> ninguna regla (`/rulesets` vacío, `main` sin proteger), mientras
+> `Sud-Austral/coipo_jueces` tiene las tres de D3: `main` sin forzados ni borrado, `v2`
+> que no se borra y `vN.N.N` inmutables. Aquí nada impide hoy mover o borrar un
+> `vN.N.N`, borrar `v2` o forzar `main`. Se publicó igual por decisión de Luis Monsalve;
+> crearlas pide un administrador de la organización. Hasta entonces, la inmutabilidad de
+> los `vN.N.N` en SERNAFOR es una costumbre, no una garantía.
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
