@@ -1064,6 +1064,49 @@ enmienda del 2026-10-25.
 > crearlas pide un administrador de la organización. Hasta entonces, la inmutabilidad de
 > los `vN.N.N` en SERNAFOR es una costumbre, no una garantía.
 
+### `v2.0.31`, 2026-12-06 — `DK-6` (el lock cubre los requirements) y `SQL-1` (un `.sql` aplicado no cambia)
+
+Pedida por Luis Monsalve el 2026-12-06 («démosle a jueces de SERNAFOR»), tras un día en que
+ocho apps de la flota estaban caídas con `esquema_no_aplicado` y tres no podían desplegar
+el arreglo. Las dos reglas están en `j01` y las dos AVISAN:
+
+- **`DK-6`.** Todo paquete de un `requirements.txt` (con sus `-r`) está fijado en el
+  `requirements.lock` de al lado, si algún Dockerfile instala ese lock. Avisa en los dos
+  estados rotos reales (`coipo_app@4109168`: `boto3`, `python-pptx`;
+  `coipo_silvicultura@c5903df`: nueve paquetes) y calla en su arreglo. Primera versión con
+  un falso positivo medido y corregido antes de publicar: `coipo_boton_rojo` copia un lock
+  que no instala.
+- **`SQL-1`.** Un `db/*.sql` que ya existía en `HEAD~1` o en `HEAD` no cambia. Juzga el
+  cambio, no lo heredado. Avisa en el reemplazo de IP del 2026-12-02 y, con un commit de
+  historia, también en la reversión que lo arregla (límite escrito en `REGLAS.md`).
+
+**`verificar.yml` cambia, pero no sus entradas:** el checkout del repositorio juzgado pasa
+de `fetch-depth: 1` a `2`, para que `HEAD~1` exista. Quien no actualice no se rompe: con
+profundidad 1, `SQL-1` lo escribe en lo comprobado y no compara.
+
+**`j01` llama a `sin_indice` antes de nada**, porque ahora lee `git ls-files` (es la regla
+de `comun.py`). Y sin compose en la raíz, `DK-6` y `SQL-1` no corren: la primera medición
+mostró que su `comprobo` pasaba cuatro repositorios sin compose de `SIN_EVALUAR` a `OK`,
+tapando el «no pude mirarlo» de `j01`.
+
+**Por qué es `v2.x` y no una mayor**, los tres criterios medidos:
+
+1. Ningún juez ni regla bloqueante nueva: `DK-6` y `SQL-1` sólo AVISAN.
+2. Las entradas de `verificar.yml` no cambian; sólo la profundidad del checkout.
+3. **Nadie que hoy esté verde se pone rojo.** Radio de explosión de `j01` contra `v2.0.30`
+   sobre 110 repositorios del disco: **0 `BLOQUEA` nuevos**, 28 avisos nuevos, y los
+   únicos veredictos que cambian son `OK` → `HALLAZGOS` por esos avisos: las 8 apps
+   arregladas ese día (la reversión) y 10 cuyo último commit es el reemplazo de IP y que
+   se caerán en su próximo despliegue (`coipo_api`, `coipo_camara_deteccion`,
+   `coipo_firms`, `coipo_pee_visor`, `coipo_saff_paralelo`, `coipo_visor_saff`,
+   `coipo_visor_sidco`, `estadistica_incendio`, `COIPO_NEXE`, `coipo_sic_control`).
+
+Suite: 581 pruebas en verde; mutación vista en rojo (`DK-6` desactivada: 2 fallos; `SQL-1`:
+3; la guarda del compose: 1); calibración inversa (`--perfil encuadre_operativo --modo
+bloqueante`) con salida 0; `ruff` limpio en lo tocado (los 4 avisos de `ruff check` en
+`j05`, `j11` y dos pruebas son anteriores). **Mover `v2` a esta versión exige la autorización
+expresa de Luis Monsalve** (política, punto 3).
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la

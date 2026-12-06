@@ -32,6 +32,7 @@ PERFILES
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,6 +46,7 @@ from comun import (  # noqa: E402
     ejecutar,
     ignora_env,
     numero_de_linea,
+    sin_indice,
     suprimido,
 )
 
@@ -332,10 +334,225 @@ def comprobar_nginx_interno(repo: Repo, r: Resultado) -> None:
         r.comprobo(f"nginx interno ({ruta})")
 
 
+# --------------------------------------------------------------------------
+# DK-6 — el lock cubre los requirements
+# --------------------------------------------------------------------------
+
+# `nombre`, `nombre[extra]>=1.0`, `nombre==1.0 ; marcador`. El nombre según PEP 508.
+_REQ_NOMBRE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+# `nombre==1.0` o, como lo escribe pip-compile, `nombre[extra]==1.0`.
+_LOCK_FIJADO = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==", re.MULTILINE)
+# `RUN pip install … -r requirements.lock`, en una línea (la de la semilla lo es).
+_PIP_DEL_LOCK = re.compile(r"pip3?\s+install\b[^\n]*requirements\.lock")
+
+
+def _normaliza_paquete(nombre: str) -> str:
+    """PEP 503: minúsculas y `-`, `_`, `.` seguidos valen como un solo `-`."""
+    return re.sub(r"[-_.]+", "-", nombre).lower()
+
+
+def _paquetes_pedidos(repo: Repo, ruta: str, vistos: set[str]) -> tuple[set[str], list[str]]:
+    """Los paquetes que pide un requirements, siguiendo sus `-r` relativos.
+
+    Devuelve (paquetes, omitidos). Se omite —y se dice— lo que no se puede atar al
+    lock sin adivinar: una línea con marcador de entorno (`; sys_platform == ...`)
+    puede faltar en el lock de Linux con toda razón, y una URL o un `-e` no tienen
+    nombre fijo."""
+    if ruta in vistos:
+        return set(), []
+    vistos.add(ruta)
+    pedidos: set[str] = set()
+    omitidos: list[str] = []
+    base = ruta.rsplit("/", 1)[0] + "/" if "/" in ruta else ""
+    for crudo in repo.lineas(ruta):
+        linea = crudo.split(" #", 1)[0].strip()
+        if not linea or linea.startswith("#"):
+            continue
+        m = re.match(r"^(?:-r|--requirement)\s*=?\s*(\S+)$", linea)
+        if m:
+            otros, omit = _paquetes_pedidos(repo, base + m.group(1), vistos)
+            pedidos |= otros
+            omitidos += omit
+            continue
+        if linea.startswith("-") or "://" in linea:
+            if not re.match(
+                r"^--?(c|constraint|i|index-url|extra-index-url|f|find-links|only-binary|no-binary|pre|prefer-binary|require-hashes|no-deps|trusted-host)\b",
+                linea,
+            ):
+                omitidos.append(f"{ruta}: `{linea[:60]}`")
+            continue
+        if ";" in linea:
+            omitidos.append(f"{ruta}: `{linea[:60]}` (marcador de entorno)")
+            continue
+        n = _REQ_NOMBRE.match(linea)
+        if n:
+            pedidos.add(_normaliza_paquete(n.group(1)))
+    return pedidos, omitidos
+
+
+def comprobar_lock(repo: Repo, r: Resultado) -> None:
+    """DK-6: todo paquete de `requirements.txt` está fijado en el `requirements.lock` de al lado.
+
+    El Dockerfile de la semilla instala SÓLO el lock (`--require-hashes`) y después
+    comprueba sin red (`--no-index`) que lo instalado cumple `requirements.txt`. Un
+    paquete que se añade a `requirements.txt` sin renovar el lock no falla en las
+    pruebas: falla al construir la imagen, en el despliegue. Pasó en `coipo_app`,
+    `coipo_silvicultura` y `coipo_curso_gobernanza` (2026-12-03 al 2026-12-06): sin
+    `boto3`, `numpy`, `shapely`, `google-auth`…, ningún despliegue construía la imagen.
+    """
+    locks = sorted(p for p in repo.versionados() if p.endswith("requirements.lock"))
+    if not locks:
+        return
+    # Sólo un lock que algún Dockerfile INSTALA. `coipo_boton_rojo` copia un
+    # `requirements.lock` a la imagen pero instala `requirements.runtime.txt`: su lock
+    # no rompe ningún build, y juzgarlo era un falso positivo (medido el 2026-12-06).
+    instalado = any(
+        _PIP_DEL_LOCK.search(repo.texto(p) or "")
+        for p in repo.versionados()
+        if p.rsplit("/", 1)[-1].lower().startswith("dockerfile")
+    )
+    if not instalado:
+        r.comprobo(
+            f"DK-6: {', '.join(locks)} no lo instala ningún Dockerfile (`pip install … requirements.lock`): no se juzga"
+        )
+        return
+    for lock in locks:
+        carpeta = lock[: -len("requirements.lock")]
+        req = carpeta + "requirements.txt"
+        if not repo.existe(req):
+            continue
+        fijados = {_normaliza_paquete(n) for n in _LOCK_FIJADO.findall(repo.texto(lock) or "")}
+        pedidos, omitidos = _paquetes_pedidos(repo, req, set())
+        faltan = sorted(pedidos - fijados)
+        r.comprobo(
+            f"DK-6: {len(pedidos)} paquete(s) de {req} contra {len(fijados)} fijado(s) en {lock}"
+            + (f"; sin atar al lock: {', '.join(omitidos)}" if omitidos else "")
+        )
+        if faltan:
+            r.avisa(
+                "DK-6",
+                lock,
+                f"{len(faltan)} paquete(s) de `{req}` no están en `{lock}`: {', '.join(faltan)}",
+                "las pruebas pasan, pero la imagen no se construye: pip con `--require-hashes` "
+                "se niega a instalar lo que no está en el lock (`No matching distribution "
+                "found`). El despliegue falla y la app se queda en la versión anterior, o "
+                "caída si la anterior no arranca",
+                arreglo=f"renovar con `sh {carpeta}renovar-lock.sh` (necesita Docker; si falta, "
+                "`sembrar.py --actualizar --reponer backend/renovar-lock.sh` desde la fábrica) y "
+                "confirmar los dos `.lock` juntos",
+            )
+
+
+# --------------------------------------------------------------------------
+# SQL-1 — un .sql ya aplicado no cambia
+# --------------------------------------------------------------------------
+
+_SQL_APLICABLE = re.compile(r"^db/[^/]+\.sql$")
+
+
+def _git_show(repo: Repo, revision: str, ruta: str) -> bytes | None:
+    """El contenido de `ruta` en `revision`, o None si allí no existe."""
+    try:
+        salida = subprocess.run(
+            ["git", "-C", str(repo.raiz), "show", f"{revision}:{ruta}"],
+            capture_output=True,
+            check=False,
+        )
+    except (FileNotFoundError, OSError):
+        return None
+    return salida.stdout if salida.returncode == 0 else None
+
+
+def _hay_revision(repo: Repo, revision: str) -> bool:
+    try:
+        salida = subprocess.run(
+            ["git", "-C", str(repo.raiz), "rev-parse", "--verify", "-q", f"{revision}^{{commit}}"],
+            capture_output=True,
+            check=False,
+        )
+    except (FileNotFoundError, OSError):
+        return False
+    return salida.returncode == 0
+
+
+def _sin_cr(contenido: bytes) -> bytes:
+    """Como la huella del motor de migraciones: el fin de línea no cuenta."""
+    return contenido.replace(b"\r\n", b"\n")
+
+
+def comprobar_sql_aplicado(repo: Repo, r: Resultado) -> None:
+    """SQL-1: un `db/*.sql` que ya existía no cambia, ni en un comentario.
+
+    El motor de migraciones de la semilla guarda la huella de cada `.sql` aplicado
+    en `esquema_migracion` y, si un archivo ya aplicado cambió, aborta con
+    `EsquemaDivergente`: `/health` responde 503 `esquema_no_aplicado`. El
+    2026-12-02 un reemplazo de la IP de la base en toda la flota editó comentarios
+    de `db/0000_*.sql`, y ocho apps quedaron así hasta el 2026-12-06.
+
+    Juzga el CAMBIO y no el estado heredado: compara con el commit anterior
+    (`HEAD~1`) y con `HEAD` (lo que aún no se confirmó). Un archivo editado hace
+    meses, antes de aplicarse, no se reabre. Sin commit anterior —primer commit o
+    clon de profundidad 1— lo dice en lo comprobado y no adivina.
+    """
+    sqls = [p for p in repo.versionados() if _SQL_APLICABLE.match(p)]
+    if not sqls:
+        return
+    anterior = "HEAD~1" if _hay_revision(repo, "HEAD~1") else None
+    actual = "HEAD" if _hay_revision(repo, "HEAD") else None
+    cambiados: list[tuple[str, str]] = []
+    for ruta in sqls:
+        try:
+            disco = _sin_cr(repo.ruta(ruta).read_bytes())
+        except OSError:
+            continue
+        for rev, como in ((anterior, "en el último commit"), (actual, "sin confirmar todavía")):
+            if rev is None:
+                continue
+            antes = _git_show(repo, rev, ruta)
+            if antes is not None and _sin_cr(antes) != disco:
+                cambiados.append((ruta, como))
+                break
+    r.comprobo(
+        f"SQL-1: {len(sqls)} archivo(s) db/*.sql comparados con "
+        + (" y ".join(x for x in (anterior, actual) if x) or "nada")
+        + (
+            ""
+            if anterior
+            else " (sin commit anterior en este clon: los cambios ya confirmados no se compararon)"
+        )
+    )
+    for ruta, como in cambiados:
+        r.avisa(
+            "SQL-1",
+            ruta,
+            f"`{ruta}` ya existía y cambió {como}",
+            "si ese archivo ya se aplicó en la base, el backend aborta al arrancar con "
+            "`EsquemaDivergente` y `/health` responde 503 `esquema_no_aplicado`: basta un "
+            "comentario distinto. Le pasó a ocho apps el 2026-12-02",
+            arreglo="devolver el archivo a su contenido anterior, byte a byte, y poner el "
+            "cambio en un `.sql` nuevo con el número siguiente. El aviso se puede ignorar "
+            "en dos casos: el archivo NUNCA se aplicó en ninguna base, o este commit es "
+            "justo el que lo devuelve al contenido aplicado (con un solo commit de historia "
+            "el juez no distingue una reversión de una edición)",
+        )
+
+
 def comprobar(repo: Repo, r: Resultado) -> None:
+    # Desde el 2026-12-06 (DK-6 y SQL-1) este juez decide sobre `git ls-files`, y la
+    # regla de comun.py es llamar a `sin_indice` ANTES de dictaminar nada: con el
+    # índice ilegible sale SIN_EVALUAR, no un veredicto a medias.
+    if sin_indice(repo, r):
+        return
     comprobar_compose(repo, r)
     comprobar_contexto_de_build(repo, r)
     comprobar_nginx_interno(repo, r)
+    # Sin compose en la raíz el repositorio no despliega con el pipeline y j01 lo
+    # declara no evaluado. DK-6 y SQL-1 no corren entonces: su `comprobo` pondría el
+    # veredicto en OK y taparía ese «no pude mirarlo» (medido el 2026-12-06: cuatro
+    # repositorios pasaban de SIN_EVALUAR a OK).
+    if repo.compose() is not None:
+        comprobar_lock(repo, r)
+        comprobar_sql_aplicado(repo, r)
 
 
 if __name__ == "__main__":

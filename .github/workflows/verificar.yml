@@ -97,8 +97,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 · 2026-09-05
         with:
           # `git ls-files` lee el índice, no el historial: un clon superficial
-          # basta y ahorra minutos en repos con muchos commits.
-          fetch-depth: 1
+          # basta y ahorra minutos en repos con muchos commits. Dos y no uno desde
+          # el 2026-12-06: SQL-1 (j01) compara cada `db/*.sql` con el commit
+          # anterior, y con profundidad 1 `HEAD~1` no existe.
+          fetch-depth: 2
           # Los jueces sólo leen: el token no tiene por qué quedarse en `.git/config`
           # mientras corren (2026-11-21).
           persist-credentials: false
