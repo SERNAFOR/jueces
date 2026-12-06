@@ -889,5 +889,78 @@ class PruebaGraciaPorPieza(CasoRutaRecienSellada):
         self.assertBloqueaLaNueva(self.repo.juzga())
 
 
+# Seis piezas sintéticas: el umbral de SEM-5 es 5, así que con este lock se puede
+# probar justo por encima y justo por debajo.
+PIEZAS = {f"semilla/pieza_{i}.txt": f"contenido sellado {i}\n" for i in range(6)}
+
+
+class PruebaMarcadorPerdido(CasoConRepo):
+    """SEM-5: sin `.semilla`, una app sembrada que perdió el marcador no sale limpia.
+
+    La prueba que más importa es `test_mismo_nombre_otro_contenido_no_avisa`: el falso
+    positivo que puso rojos a cuatro repositorios (ver el docstring del módulo) fue
+    juzgar por NOMBRE. SEM-5 juzga por CONTENIDO.
+    """
+
+    MODULO = j12
+
+    def setUp(self):
+        super().setUp()
+        self.lock = Path(self.repo.dir) / "semilla.lock.prueba"
+        self.lock.write_text(
+            "".join(f"{huella(c)}  {r}\n" for r, c in PIEZAS.items()), encoding="utf-8"
+        )
+        self._real, j12.LOCK = j12.LOCK, self.lock
+        self.addCleanup(lambda: setattr(j12, "LOCK", self._real))
+
+    def _piezas(self, n: int, contenido=lambda c: c) -> None:
+        for ruta, texto in list(PIEZAS.items())[:n]:
+            self.repo.escribe(ruta, contenido(texto))
+
+    def test_sembrada_sin_marcador_avisa(self):
+        self._piezas(5)
+        r = self.repo.juzga()
+        h = self.assertRegla("SEM-5", "AVISA", "5 de las 6 piezas", resultado=r)
+        self.assertEqual(".semilla", h.archivo)
+        self.assertTrue(h.manifestacion.strip() and h.arreglo.strip())
+        self.assertEqual([], r.bloqueantes, "SEM-5 es una regla nueva: avisa, no bloquea")
+
+    def test_bajo_el_umbral_no_avisa(self):
+        self._piezas(4)
+        r = self.repo.juzga()
+        self.assertEqual([], r.hallazgos, [h.mensaje for h in r.hallazgos])
+        self.assertEqual("NO_APLICA", r.veredicto)
+
+    def test_mismo_nombre_otro_contenido_no_avisa(self):
+        self._piezas(6, contenido=lambda c: c + "# propio de esta app\n")
+        self.assertSinRegla("SEM-5")
+
+    def test_el_fin_de_linea_no_es_una_diferencia(self):
+        self._piezas(5, contenido=lambda c: c.replace("\n", "\r\n"))
+        self.assertRegla("SEM-5", "AVISA")
+
+    def test_una_version_anterior_del_historial_cuenta(self):
+        viejo = {r: c.replace("sellado", "de antes") for r, c in PIEZAS.items()}
+        Path(str(self.lock) + ".historial").write_text(
+            texto_historial(bloque(HASTA_V1, viejo)), encoding="utf-8"
+        )
+        for ruta, texto in list(viejo.items())[:5]:
+            self.repo.escribe(ruta, texto)
+        self.assertRegla("SEM-5", "AVISA")
+
+    def test_con_marcador_no_avisa(self):
+        self._piezas(6)
+        self.repo.escribe(".semilla", "version: 2026-09-05\n")
+        self.assertSinRegla("SEM-5")
+
+    def test_marcador_con_adopta_vacia_no_es_marcador_perdido(self):
+        """`adopta:` vacía ya sale SIN_EVALUAR por su lado: el marcador existe."""
+        self._piezas(6)
+        self.repo.escribe(".semilla", "version: 2026-09-05\nadopta: []\n")
+        r = self.repo.juzga()
+        self.assertSinRegla("SEM-5", resultado=r)
+        self.assertEqual("SIN_EVALUAR", r.veredicto)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

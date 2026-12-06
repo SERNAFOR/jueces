@@ -336,6 +336,20 @@ VIGENCIA_MIRADO = "2026-11-13"
 MIRADO = re.compile(
     r"^[ \t]*(?:-[ \t]*)?mirado[ \t]*:[ \t]*(?P<valor>[^\r\n]*)", re.MULTILINE | re.IGNORECASE
 )
+# Un `mirado:` que EMPIEZA declarando que no se miró no es un mirado (2026-12-06: una app
+# del experimento de los cinco conceptos escribió `mirado: no lo comprobé ...` y FAB-9 lo
+# aceptó por tener 12 caracteres). Solo al comienzo del valor —tras una fecha, si la hay—:
+# `...; no lo comprobé en móvil` al final de un mirado real NO es una negación. Mira hacia
+# adelante (docs/VERSIONADO.md, enmienda del 2026-10-25): BLOQUEA lo sembrado desde el día
+# siguiente a la publicación prevista y AVISA en lo anterior. Si el tag sale después del
+# 2026-12-07, esta fecha se corre y el radio se vuelve a medir.
+VIGENCIA_MIRADO_NEGADO = "2026-12-08"
+NEGADO = re.compile(
+    r"^[\W_]*(?:\d{4}-\d{2}-\d{2}[\W_]*)?"
+    r"(?:no\s+(?:lo\s+|la\s+|se\s+)?(?:comprob|mir|vi\b|revis|captur|ejecut)"
+    r"|sin\s+(?:comprob|mirar|capturas?\b|revisar)|nada\b|pendiente\b)",
+    re.IGNORECASE,
+)
 
 
 def _mirado(repo: Repo, r: Resultado, marcador: str, texto: str) -> None:
@@ -355,7 +369,40 @@ def _mirado(repo: Repo, r: Resultado, marcador: str, texto: str) -> None:
     valor = m.group("valor").strip() if m else ""
     if not (m and len(valor) >= 12 and not PENDIENTE.search(valor)):
         _sin_mirado(r, nuevo, contexto, texto, m)
+    elif NEGADO.match(valor):
+        _mirado_negado(r, marcador, texto, m, valor)
     r.comprobo(f"FAB-9: buscado `mirado:` en `{CONSTRUCCION}` ({contexto})")
+
+
+def _mirado_negado(r: Resultado, marcador: str, texto: str, m: re.Match[str], valor: str) -> None:
+    """FAB-9: el `mirado:` está, pero declara que la interfaz NO se miró."""
+    siembra = leer_siembra(marcador, VIGENCIA_MIRADO_NEGADO, CAPA)
+    contexto = (
+        f"sembrado el {siembra.fecha}, con esta lectura vigente desde el {VIGENCIA_MIRADO_NEGADO}"
+        if siembra.nuevo
+        else f"lectura del {VIGENCIA_MIRADO_NEGADO}, posterior a esta aplicación: sólo aviso"
+    )
+    datos = dict(
+        archivo=CONSTRUCCION,
+        linea=texto.count("\n", 0, m.start()) + 1,
+        mensaje=(
+            f"`mirado:` declara que la interfaz NO se miró («{valor[:80]}»): decirlo es "
+            f"honesto, pero no es haberla mirado ({contexto})"
+        ),
+        manifestacion=(
+            "un `mirado: no lo comprobé` de 12 caracteres pasaba FAB-9 igual que una "
+            "revisión real: la interfaz salía a producción sin que nadie la viera"
+        ),
+        arreglo=(
+            "`npm run build` y `npm run capturas` (o `npm run comparar:maqueta`), mirar los "
+            "PNG y escribir `mirado: <fecha>, <comando>, <qué se vio>`; si no se puede "
+            "mirar, no se despliega todavía"
+        ),
+    )
+    if siembra.nuevo:
+        r.bloquea(FAB_9, **datos)  # type: ignore[arg-type]
+    else:
+        r.avisa(FAB_9, **datos)  # type: ignore[arg-type]
 
 
 def _sin_mirado(

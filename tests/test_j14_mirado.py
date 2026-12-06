@@ -73,3 +73,50 @@ class PruebaFab9(CasoConRepo):
     def test_mirado_en_lista_tambien_cuenta(self):
         self._app(HOY, BASE + "- " + MIRADO)
         self.assertEqual([], self._fab9())
+
+
+# La lectura del `mirado:` negado rige desde el 2026-12-08 (VIGENCIA_MIRADO_NEGADO).
+NUEVA = "version: 2026-12-08\nfabrica: 2026-12-08\nadopta: semilla\n"
+NEGACIONES = [
+    "mirado: no lo comprobé: sin navegador en esta sesión\n",
+    "mirado: 2026-12-06, no lo comprobé, sin servidor\n",
+    "mirado: No se miró la interfaz, solo el backend\n",
+    "mirado: sin capturas; la interfaz no cambió\n",
+    "mirado: pendiente de mirar con npm run capturas\n",
+    "- mirado: no miré los PNG todavía, quedan para mañana\n",
+]
+
+
+class PruebaFab9Negado(CasoConRepo):
+    """Un `mirado:` que declara NO haber mirado no es un mirado (2026-12-06)."""
+
+    MODULO = j14
+
+    def _app(self, semilla: str, mirado: str) -> None:
+        self.repo.escribe(".semilla", semilla)
+        self.repo.escribe("docs/CONSTRUCCION.md", BASE + mirado)
+        self.repo.escribe("frontend/package.json", "{}\n")
+
+    def test_negado_bloquea_en_lo_sembrado_desde_la_vigencia(self):
+        for mirado in NEGACIONES:
+            with self.subTest(mirado=mirado):
+                self._app(NUEVA, mirado)
+                self.assertRegla("FAB-9", "BLOQUEA", "declara que la interfaz NO se miró")
+
+    def test_negado_en_lo_anterior_solo_avisa(self):
+        """Lo que hoy está verde no se pone rojo: lo sembrado antes, sólo aviso."""
+        for semilla in (HOY, AYER):
+            with self.subTest(semilla=semilla):
+                self._app(semilla, NEGACIONES[0])
+                r = self.repo.juzga()
+                self.assertRegla("FAB-9", "AVISA", "NO se miró", resultado=r)
+                self.assertFalse([h for h in r.bloqueantes if h.regla == "FAB-9"])
+
+    def test_un_mirado_real_que_menciona_una_negacion_al_final_pasa(self):
+        """La negación se busca al COMIENZO del valor, no en cualquier parte."""
+        self._app(NUEVA, MIRADO.rstrip("\n") + "; no lo comprobé en móvil\n")
+        self.assertSinRegla("FAB-9")
+
+    def test_un_mirado_real_sigue_pasando(self):
+        self._app(NUEVA, MIRADO)
+        self.assertSinRegla("FAB-9")

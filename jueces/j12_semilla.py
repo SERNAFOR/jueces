@@ -283,6 +283,62 @@ def _huella(ruta: Path) -> str | None:
 
 MARCADOR = ".semilla"
 
+# SEM-5 (2026-12-06): sin `.semilla`, j12, j13, j14, j16 y j17 salen N/A, y es
+# deliberado (lo anterior a la fábrica no se juzga con sus reglas). El hueco: una
+# aplicación que SÍ se sembró y perdió el marcador sale igual de limpia, con 22
+# comprobaciones menos y 0 avisos (reproducido sobre una app sembrada el mismo día:
+# 39 -> 17). La señal que separa los dos casos es el contenido, no el nombre: piezas
+# del lock presentes byte a byte (huella vigente o del historial). Medido sobre 120
+# repositorios del disco: los 85 sin marcador tienen 0 coincidencias; los 34 con
+# marcador, de 15 a 90. El umbral queda entre ambos, lejos del 0 por si un repo
+# antiguo copió a mano una pieza suelta.
+UMBRAL_MARCADOR_PERDIDO = 5
+
+
+def _piezas_de_la_semilla(repo: Repo) -> tuple[int, int]:
+    """(piezas del lock presentes con su huella exacta o una del historial, total)."""
+    esperado = _lock()
+    try:
+        historial = _historial() or {}
+    except ValueError:
+        historial = {}
+    n = 0
+    for ruta, huella in esperado.items():
+        if not repo.existe(ruta):
+            continue
+        actual = _huella(repo.ruta(ruta))
+        if actual is not None and (actual == huella or actual in historial.get(ruta, {})):
+            n += 1
+    return n, len(esperado)
+
+
+def _marcador_perdido(repo: Repo, r: Resultado) -> None:
+    """SEM-5: AVISA si un repositorio sin `.semilla` tiene piezas de la semilla intactas."""
+    n, total = _piezas_de_la_semilla(repo)
+    if n < UMBRAL_MARCADOR_PERDIDO:
+        return
+    r.avisa(
+        "SEM-5",
+        archivo=MARCADOR,
+        mensaje=(
+            f"no hay `{MARCADOR}`, pero {n} de las {total} piezas congeladas de la "
+            "semilla están aquí byte a byte: este repositorio se sembró y perdió el "
+            "marcador. Sin él, j12, j13, j14, j16 y j17 no lo juzgan y el gate sale "
+            "limpio con menos comprobaciones"
+        ),
+        manifestacion=(
+            "una aplicación sembrada a la que se le borra o no se le versiona "
+            "`.semilla` deja de verificarse en silencio: 22 comprobaciones menos y 0 "
+            "avisos sobre una app real del 2026-12-06"
+        ),
+        arreglo=(
+            f"recuperar `{MARCADOR}` de la historia (`git log --all -- {MARCADOR}`) y "
+            "versionarlo; si nunca se versionó, preguntar a quien sembró la versión y "
+            "la fecha: el marcador es una declaración, no se inventa"
+        ),
+    )
+
+
 # La capa que este juez exige que `.semilla` declare adoptar. Ver comun.py.
 CAPA = "semilla"
 VERSION = re.compile(r"^\s*version:\s*(?P<version>\S+)", re.MULTILINE)
@@ -412,6 +468,8 @@ def comprobar(repo: Repo, r: Resultado) -> None:
         "que vuelve a encender esta comprobación.",
     )
     if alcance is None:
+        if not repo.existe(MARCADOR):
+            _marcador_perdido(repo, r)
         return
     texto_marcador, adopcion = alcance
     # El marcador puede declarar que adopta OTRA capa y no ésta: N/A, citando la

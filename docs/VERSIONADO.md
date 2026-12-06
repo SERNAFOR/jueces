@@ -1010,6 +1010,44 @@ había movido: se escribió antes de la decisión. **Reversión:** antes `v2` ap
 `7e89a1301d70c91c6ab54eda875444c4b56a6133` (`v2.0.27`). Quien quiera congelar las dos mitades pasa
 `ref_jueces: v2.0.29` junto al `uses: ...@v2.0.29`.
 
+### `v2.0.30`, 2026-12-06 — `SEM-5` (marcador perdido) y `FAB-9` (un `mirado:` que dice que no se miró)
+
+Preparada el 2026-12-06, pedida por Luis Monsalve («arreglar los jueces, sólo los de
+SERNAFOR»). Sale de dos defectos medidos en el experimento de los cinco conceptos de la
+fábrica, ese mismo día, sobre apps sembradas de verdad:
+
+- **`SEM-5` (j12, nueva, AVISA).** Sin `.semilla`, `j12`, `j13`, `j14`, `j16` y `j17` salen
+  N/A, y es deliberado. Pero una app que SÍ se sembró y perdió el marcador salía igual de
+  limpia: reproducido sobre una app sembrada ese día, 39 -> 17 comprobaciones y 0 avisos.
+  Ahora avisa si faltan el marcador y hay al menos 5 piezas del lock byte a byte (huella
+  vigente o del historial). Umbral medido sobre 120 repositorios del disco: los 85 sin
+  marcador, 0 coincidencias; los 34 con marcador, de 15 a 90.
+- **`FAB-9` (j14, lectura nueva con su vigencia).** Aceptaba `mirado: no lo comprobé, ...`
+  (12 caracteres) como si se hubiera mirado la interfaz. Ahora un `mirado:` que EMPIEZA
+  declarando que no se miró —tras una fecha, si la hay— cuenta como sin mirar: BLOQUEA lo
+  sembrado desde el **2026-12-08** y AVISA en lo anterior. Una negación al final de un
+  mirado real no cuenta.
+
+**Por qué es `v2.x` y no una mayor**, los tres criterios medidos:
+
+1. Ningún juez nuevo bloqueante para lo existente: `SEM-5` sólo AVISA; la lectura nueva de
+   `FAB-9` sólo BLOQUEA lo sembrado desde su vigencia (enmienda del 2026-10-25).
+2. `verificar.yml` no cambia.
+3. **Nadie que hoy esté verde se pone rojo.** Radio de explosión, `v2` (= `v2.0.29`,
+   `86ded08`, idéntico a `main` en `jueces/` y en el lock) contra esta versión, sobre 119
+   repositorios del disco: **0 `BLOQUEA` nuevos**; cambian dos, los dos con un AVISA
+   correcto (una copia a la que se le quitó `.semilla` a propósito y una app que escribió
+   `mirado: no lo comprobé`).
+
+Suite: 569 pruebas en verde; mutación vista en rojo (5/5 en `SEM-5`, 4/4 en `FAB-9`);
+calibración inversa (`--perfil encuadre_operativo --modo bloqueante`) con salida 0;
+`ruff` 0.17.4 limpio.
+
+**Condición de la vigencia:** si el tag se publica después del 2026-12-07, se corre
+`VIGENCIA_MIRADO_NEGADO` al día siguiente de la publicación y se mide de nuevo el radio.
+**Mover `v2` a esta versión exige la autorización expresa de Luis Monsalve** (política,
+punto 3): al preparar esta entrada no se había dado.
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
