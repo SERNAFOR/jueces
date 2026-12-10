@@ -1147,9 +1147,13 @@ puertos, contar un `uses:` comentado, aceptar otra organización); calibración 
 check` se corrió con 0.12.0 (la 0.17.4 no estaba en la máquina): 4 hallazgos, los mismos 4
 que da sobre `v2.0.31`, en archivos que esta versión no toca; lo decide el Autotest.
 
-**Mover `v2` a esta versión exige la autorización expresa de Luis Monsalve** (política,
-punto 3): al preparar esta entrada no se había dado. `sic_control` fija `v2.0.32` en sus dos
-líneas y no depende del móvil.
+**`v2` se movió a esta versión el 2026-12-10, después de publicar el tag** (autorizado por
+Luis Monsalve ese día: «autorizo»). El texto que quedó dentro del tag `v2.0.32` dice todavía
+que no se había movido: se escribió antes de la decisión. Antes de moverlo, las tres
+comprobaciones de la política sobre `370bd1c`: suite entera en verde (587), calibración
+inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-valida-github`
+en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
+(`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
 ### Migrar a una mayor nueva
 
