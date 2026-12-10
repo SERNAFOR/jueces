@@ -70,6 +70,8 @@ class Servicio:
     faltan: tuple[str, ...]  # lo del endurecimiento que no declara
     deshace: tuple[str, ...]  # lo que lo anula aunque esté escrito
     expuestos: tuple[str, ...]  # entradas de `ports:` que no van a 127.0.0.1
+    # Las de `expuestos` que publican `APP_PORT`: el puerto al que entra el frente.
+    de_la_app: tuple[str, ...] = ()
 
     @property
     def limpio(self) -> bool:
@@ -132,9 +134,45 @@ def _describir(entrada: Any) -> str:
     return str(entrada).strip()
 
 
+APP_PORT = re.compile(r"\$\{?APP_PORT\b")
+
+
+def _publica_app_port(entrada: Any) -> bool:
+    """¿Esta entrada de `ports:` publica en la VM el `APP_PORT` del `.env`?"""
+    valor = entrada.get("published") if isinstance(entrada, dict) else entrada
+    return bool(APP_PORT.search(str(valor or "")))
+
+
 def mirar_servicio(nombre: str, s: dict[str, Any]) -> Servicio:
-    expuestos = tuple(_describir(p) for p in _lista(s.get("ports")) if _expuesto(p))
-    return Servicio(nombre, _faltan(s), _deshace(s), expuestos)
+    puertos = [p for p in _lista(s.get("ports")) if _expuesto(p)]
+    expuestos = tuple(_describir(p) for p in puertos)
+    de_la_app = tuple(_describir(p) for p in puertos if _publica_app_port(p))
+    return Servicio(nombre, _faltan(s), _deshace(s), expuestos, de_la_app)
+
+
+# Las aplicaciones de SERNAFOR que se publican en fuego (vm5), tierra (vm6) o aire (vm7) las
+# instala `SERNAFOR/infra-docker-base/.github/workflows/deploy.yml`, que se niega a desplegar
+# desde cualquier otra rama. En esas tres VM no hay nginx del host: el nginx de vm2 (repositorio
+# SERNAFOR/frente, decisión de Luis Monsalve del 2026-12-06) entra directo a <vm>:APP_PORT por
+# la IP de la VM. Sólo la línea `uses:` de verdad cuenta: comentada no despliega nada. GitHub
+# no distingue mayúsculas en el nombre de la organización ni del repositorio.
+DESPLIEGUE_POR_EL_FRENTE = re.compile(
+    r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*[\"']?SERNAFOR/infra-docker-base/"
+    r"\.github/workflows/deploy\.ya?ml@",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def despliegue_por_el_frente(workflows: dict[str, str]) -> str | None:
+    """El primer workflow (ruta) que publica con el despliegue de fuego, tierra y aire."""
+    return next(
+        (
+            ruta
+            for ruta, texto in sorted(workflows.items())
+            if DESPLIEGUE_POR_EL_FRENTE.search(texto)
+        ),
+        None,
+    )
 
 
 # ── SEG-2: la plantilla del `.env` del servidor ──────────────────────────────────

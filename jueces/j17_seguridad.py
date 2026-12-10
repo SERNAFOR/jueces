@@ -9,6 +9,9 @@ nuevo»):
   SEG-1  `docker-compose.yml`: cada servicio con `read_only: true`, `cap_drop` con `ALL`
          y `security_opt` con `no-new-privileges:true`, sin `privileged: true` ni
          `network_mode: host`, que lo anulan; y ningún `ports:` fuera de 127.0.0.1. (V-21)
+         Salvo `APP_PORT` en una app que despliega `SERNAFOR/infra-docker-base` (fuego,
+         tierra o aire, sin nginx en la VM): ahí sólo AVISA, porque lo cierra el
+         cortafuegos de la VM y no el repositorio (2026-12-10).
   SEG-2  `.env.example`, la plantilla del servidor: `APP_ENV=production`,
          `SESSION_HTTPS_ONLY=true` y `SESSION_SECRET` vacío o un marcador `<…>`.
          `.env.dev.example` no se mira: es la de desarrollo. (V-01, V-07)
@@ -81,6 +84,7 @@ from comun_seguridad import (  # noqa: E402
     Falta,
     Juicio,
     Servicio,
+    despliegue_por_el_frente,
     faltas_de_origenes,
     faltas_de_plantilla,
     leer_lock,
@@ -124,6 +128,15 @@ def _seg1(r: Resultado, j: Juicio, a: Aviso) -> None:
         r.bloquea(SEG_1, a.archivo, a.mensaje, a.manifestacion, a.linea, a.arreglo)
     else:
         r.avisa(SEG_1, a.archivo, a.mensaje, a.manifestacion, a.linea, a.arreglo)
+
+
+def _seg1_por_el_frente(r: Resultado, a: Aviso) -> None:
+    """El puerto de la app en una VM de fuego, tierra o aire: AVISA siempre, sin fecha.
+
+    No es deuda del molde que se arregle en el repositorio: ahí `127.0.0.1` deja la app
+    inalcanzable para el nginx de vm2. Lo que la protege es el cortafuegos de la VM, que un
+    juez no ve; por eso avisa y no calla."""
+    r.avisa(SEG_1, a.archivo, a.mensaje, a.manifestacion, a.linea, a.arreglo)
 
 
 def _seg2(r: Resultado, j: Juicio, a: Aviso) -> None:
@@ -189,13 +202,36 @@ ARREGLO_PUERTO = (
     "127.0.0.1"
 )
 
+# EN FUEGO, TIERRA Y AIRE (2026-12-10, pedido de Luis Monsalve: «los jueces están mal y se
+# deben corregir»). La regla de arriba supone un nginx del host en la MISMA VM, que era la
+# forma de vm2 y vm3. En SERNAFOR el que entra es el nginx de vm2 (SERNAFOR/frente, decisión
+# del 2026-12-06), directo a <vm>:APP_PORT: con 127.0.0.1 la aplicación queda inalcanzable,
+# y BLOQUEAR obligaba a suprimir la regla en cada aplicación nueva. Lo que la regla protegía
+# —que nada se salte el frente— pasa al cortafuegos de la VM, que este juez no puede ver: por
+# eso AVISA, y sólo el puerto de la aplicación. Medido ese día: vm3 y vm4 llegaban directo a
+# aplicaciones de vm5 a vm7, con la cadena DOCKER-USER vacía en las tres.
+MANIFESTACION_PUERTO_FRENTE = (
+    "mientras el cortafuegos de la VM no deje entrar sólo a vm2, cualquier máquina de la red "
+    "de servidores llega a la aplicación sin pasar por el frente: sin sus cabeceras ni su "
+    "registro, y con un `X-Forwarded-For` que el backend cuenta desde la derecha y puede leer "
+    "forjado (medido el 2026-12-10: vm3 y vm4 llegaban directo a aplicaciones de vm5 a vm7)"
+)
+ARREGLO_PUERTO_FRENTE = (
+    "nada en este repositorio. Se cierra en la VM: que a ese puerto sólo entre vm2 "
+    "(172.31.2.41), con la lista que genera SERNAFOR/frente en `salida/cortafuegos/"
+    "<servidor>.txt`, en la cadena `DOCKER-USER` (según la documentación de Docker, un puerto "
+    "publicado por un contenedor no pasa por las reglas de entrada de ufw)"
+)
+
 
 def _linea_del_servicio(texto: str, nombre: str) -> int | None:
     m = re.search(rf"^[ \t]+{re.escape(nombre)}[ \t]*:", texto, re.MULTILINE)
     return texto[: m.start()].count("\n") + 1 if m else None
 
 
-def _servicio(repo: Repo, r: Resultado, j: Juicio, ruta: str, s: Servicio) -> None:
+def _servicio(
+    repo: Repo, r: Resultado, j: Juicio, ruta: str, s: Servicio, frente: str | None
+) -> None:
     linea = _linea_del_servicio(repo.texto(ruta) or "", s.nombre)
     if s.limpio or _suprimida(repo, r, ruta, linea, SEG_1):
         return
@@ -207,15 +243,36 @@ def _servicio(repo: Repo, r: Resultado, j: Juicio, ruta: str, s: Servicio) -> No
             ruta, f"{mensaje} ({j.contexto})", MANIFESTACION_ENDURECER, linea, ARREGLO_ENDURECER
         )
         _seg1(r, j, aviso)
-    if s.expuestos:
-        mensaje = (
-            f"el servicio `{s.nombre}` publica fuera de 127.0.0.1: {_muestra(list(s.expuestos))}"
-        )
+    al_frente = [e for e in s.expuestos if e in s.de_la_app] if frente else []
+    resto = [e for e in s.expuestos if e not in al_frente]
+    if resto:
+        mensaje = f"el servicio `{s.nombre}` publica fuera de 127.0.0.1: {_muestra(resto)}"
         _seg1(
             r,
             j,
             Aviso(ruta, f"{mensaje} ({j.contexto})", MANIFESTACION_PUERTO, linea, ARREGLO_PUERTO),
         )
+    if al_frente:
+        mensaje = (
+            f"el servicio `{s.nombre}` publica `APP_PORT` en todas las interfaces "
+            f"({_muestra(al_frente)}), como hace falta en fuego, tierra o aire (lo despliega "
+            f"`{frente}`): ahí entra el nginx de vm2 por la IP de la VM y 127.0.0.1 no le llega"
+        )
+        aviso = Aviso(ruta, mensaje, MANIFESTACION_PUERTO_FRENTE, linea, ARREGLO_PUERTO_FRENTE)
+        _seg1_por_el_frente(r, aviso)
+
+
+def _workflows(repo: Repo) -> dict[str, str]:
+    """Los workflows de la raíz, del disco: en el CI el checkout es lo versionado."""
+    carpeta = repo.ruta(".github/workflows")
+    if not carpeta.is_dir():
+        return {}
+    textos: dict[str, str] = {}
+    for p in sorted(carpeta.iterdir()):
+        if p.suffix in (".yml", ".yaml") and p.is_file():
+            ruta = f".github/workflows/{p.name}"
+            textos[ruta] = repo.texto(ruta) or ""
+    return textos
 
 
 def _compose(repo: Repo, r: Resultado, j: Juicio) -> None:
@@ -231,10 +288,12 @@ def _compose(repo: Repo, r: Resultado, j: Juicio) -> None:
     if not isinstance(servicios, dict) or not servicios:
         r.no_corresponde(f"SEG-1: {ruta} no define servicios (eso lo bloquea j01, G8-7)")
         return
+    frente = despliegue_por_el_frente(_workflows(repo))
     for nombre, s in servicios.items():
         if isinstance(s, dict):
-            _servicio(repo, r, j, ruta, mirar_servicio(str(nombre), s))
-    r.comprobo(f"SEG-1: endurecimiento y puertos de {len(servicios)} servicio(s) de {ruta}")
+            _servicio(repo, r, j, ruta, mirar_servicio(str(nombre), s), frente)
+    entra = f"; entra el frente de vm2 (lo despliega {frente})" if frente else ""
+    r.comprobo(f"SEG-1: endurecimiento y puertos de {len(servicios)} servicio(s) de {ruta}{entra}")
 
 
 # ── SEG-2 ─────────────────────────────────────────────────────────────────────────

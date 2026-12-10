@@ -257,6 +257,85 @@ class PruebaSeg1(Base):
         self.assertTrue([n for n in r.no_evaluado if n.startswith("SEG-1")], r.no_evaluado)
 
 
+# Un `deploy.yml` sintético con la forma de los de SERNAFOR (2026-12-10): publica por las
+# ramas de servidor y llama al despliegue común, que sólo instala en fuego, tierra o aire.
+DEPLOY_FRENTE = """\
+name: Deploy
+on:
+  push:
+    branches: [fuego, tierra, aire]
+jobs:
+  deploy:
+    uses: SERNAFOR/infra-docker-base/.github/workflows/deploy.yml@main
+    with:
+      app_name: prueba
+"""
+
+
+class PruebaSeg1PorElFrente(Base):
+    """En fuego, tierra y aire no hay nginx en la VM: entra el de vm2 por la IP de la VM.
+
+    Ahí `127.0.0.1` deja la aplicación inalcanzable, así que el puerto de la aplicación
+    publicado en todas las interfaces AVISA (lo que lo protege es el cortafuegos de la VM,
+    que este juez no ve) y no BLOQUEA. Todo lo demás de SEG-1 sigue igual."""
+
+    APP = '    ports:\n      - "${APP_PORT:?falta APP_PORT en el .env del servidor}:8000"\n'
+    ENDURECIDO = PruebaSeg1.ENDURECIDO
+    compose = PruebaSeg1.compose
+
+    def por_el_frente(self, deploy: str = DEPLOY_FRENTE) -> None:
+        self.sano()
+        self.repo.escribe(".github/workflows/deploy.yml", deploy)
+
+    def test_el_puerto_de_la_app_en_todas_las_interfaces_solo_avisa(self):
+        self.por_el_frente()
+        self.compose(self.ENDURECIDO + self.APP)
+        r = self.repo.juzga()
+        self.assertSinBloqueos(r)
+        h = self.assertRegla("SEG-1", "AVISA", "fuego, tierra o aire", r)
+        self.assertIn("cortafuegos", h.arreglo)
+        self.assertEqual(2, h.linea)
+
+    def test_la_sintaxis_larga_con_app_port_tambien(self):
+        self.por_el_frente()
+        larga = '    ports:\n      - target: 8000\n        published: "${APP_PORT:?x}"\n'
+        self.compose(self.ENDURECIDO + larga)
+        r = self.repo.juzga()
+        self.assertSinBloqueos(r)
+        self.assertRegla("SEG-1", "AVISA", "fuego, tierra o aire", r)
+
+    def test_otro_puerto_sigue_bloqueando(self):
+        """Sólo el puerto al que entra el frente: una base o un panel publicados, no."""
+        for puerto in ('"5432:5432"', '"0.0.0.0:9000:9000"', '"8000"'):
+            with self.subTest(puerto=puerto):
+                self.por_el_frente()
+                self.compose(self.ENDURECIDO + self.APP + f"      - {puerto}\n")
+                self.assertRegla("SEG-1", "BLOQUEA", "publica fuera de 127.0.0.1")
+
+    def test_el_endurecimiento_sigue_bloqueando(self):
+        self.por_el_frente()
+        self.compose("    cap_drop: [ALL]\n    security_opt: [no-new-privileges:true]\n" + self.APP)
+        self.assertRegla("SEG-1", "BLOQUEA", "`read_only: true`")
+
+    def test_sin_el_despliegue_del_frente_sigue_bloqueando(self):
+        casos = {
+            "comentado": DEPLOY_FRENTE.replace("    uses:", "    # uses:"),
+            "Sud-Austral": DEPLOY_FRENTE.replace("SERNAFOR/", "Sud-Austral/"),
+            "otro reusable": DEPLOY_FRENTE.replace("infra-docker-base", "otra-cosa"),
+        }
+        for nombre, deploy in casos.items():
+            with self.subTest(caso=nombre):
+                self.por_el_frente(deploy)
+                self.compose(self.ENDURECIDO + self.APP)
+                self.assertRegla("SEG-1", "BLOQUEA", "publica fuera de 127.0.0.1")
+
+    def test_en_127_por_el_frente_no_dice_nada(self):
+        """Una app de fuego que igual publica en 127.0.0.1 no recibe un aviso de más."""
+        self.por_el_frente()
+        self.compose(self.ENDURECIDO + '    ports:\n      - "127.0.0.1:${APP_PORT:?x}:8000"\n')
+        self.assertSinRegla("SEG-1")
+
+
 class PruebaSeg2(Base):
     def test_app_env_que_no_es_production_bloquea(self):
         for linea in ("APP_ENV=development", "APP_ENV=Production", "APP_ENV="):

@@ -1107,6 +1107,50 @@ bloqueante`) con salida 0; `ruff` limpio en lo tocado (los 4 avisos de `ruff che
 `j05`, `j11` y dos pruebas son anteriores). **Mover `v2` a esta versión exige la autorización
 expresa de Luis Monsalve** (política, punto 3).
 
+### `v2.0.32`, 2026-12-10 — `SEG-1`: el puerto de la aplicación en fuego, tierra y aire
+
+Pedida por Luis Monsalve el 2026-12-10 («los jueces están mal y se deben corregir»), al
+publicar `sic_control` en tierra (vm6:8142). `SEG-1` BLOQUEABA todo `ports:` fuera de
+`127.0.0.1` porque suponía un nginx del host en la misma VM, la forma de vm2 y vm3. En
+fuego, tierra y aire no lo hay: entra el nginx de vm2 (SERNAFOR/frente, decisión del
+2026-12-06) directo a `<vm>:APP_PORT`, y con `127.0.0.1` la aplicación queda inalcanzable.
+Cada aplicación nueva de SERNAFOR tenía que elegir entre no funcionar o suprimir la regla.
+
+- **Qué cambia.** Si un workflow de la aplicación llama a
+  `SERNAFOR/infra-docker-base/.github/workflows/deploy.yml` (una línea `uses:` de verdad,
+  no comentada; el despliegue común sólo instala en fuego, tierra o aire), el `APP_PORT`
+  publicado en todas las interfaces pasa de BLOQUEA (o AVISA, según la fecha) a **AVISA
+  siempre**, con el arreglo donde vive: el cortafuegos de la VM, que deje entrar sólo a
+  vm2, en `DOCKER-USER`. Cualquier otro puerto publicado y el endurecimiento de cada
+  servicio siguen exactamente igual.
+- **Por qué AVISA y no calla.** Lo que la regla protegía —que nada se salte el frente— no
+  está cerrado: medido el 2026-12-10, vm3 y vm4 llegaban directo a aplicaciones de vm5 a vm7
+  (el IAM en vm6:8111, `visor_entorno` en vm5:8168, n8n en vm7:8125), con `DOCKER-USER`
+  vacía y ufw inactivo en las tres. El juez no ve el cortafuegos; el aviso dice dónde falta.
+
+**Por qué es `v2.x` y no una mayor**, los tres criterios medidos:
+
+1. Ningún juez nuevo y ninguna regla que pase de AVISA a BLOQUEA: es lo contrario, una
+   corrección de un falso positivo, acotada a un puerto y a un despliegue.
+2. `verificar.yml` no cambia.
+3. **Nadie que hoy esté verde se pone rojo.** Radio de explosión, `j17` de `v2.0.31`
+   (`d79072f`) contra esta versión, sobre 180 repositorios del disco (`SERNAFOR/*`,
+   `coipo_*`, `COIPO_*`): **0 `BLOQUEA` nuevos**; cambia uno, `sic_control`, de un BLOQUEA
+   a un AVISA de `SEG-1`.
+
+Suite: 587 pruebas en verde, 6 nuevas en `PruebaSeg1PorElFrente`. Contra el `j17` de
+`v2.0.31` fallan las dos que fijan el cambio (el `APP_PORT` en sintaxis corta y larga); las
+otras cuatro fijan lo que no cambia (otro puerto, el endurecimiento, un despliegue que no es
+el común, `127.0.0.1`) y pasan con las dos versiones. Mutación vista en rojo 4/4 (nunca detectar el despliegue, relajar todos los
+puertos, contar un `uses:` comentado, aceptar otra organización); calibración inversa
+(`--perfil encuadre_operativo --modo bloqueante`) con salida 0; `ruff format` limpio. `ruff
+check` se corrió con 0.12.0 (la 0.17.4 no estaba en la máquina): 4 hallazgos, los mismos 4
+que da sobre `v2.0.31`, en archivos que esta versión no toca; lo decide el Autotest.
+
+**Mover `v2` a esta versión exige la autorización expresa de Luis Monsalve** (política,
+punto 3): al preparar esta entrada no se había dado. `sic_control` fija `v2.0.32` en sus dos
+líneas y no depende del móvil.
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
