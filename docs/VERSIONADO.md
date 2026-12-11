@@ -1155,6 +1155,33 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.33`, 2026-12-11 — resellado: los hooks sellados buscan los clones de SERNAFOR
+
+Sólo cambian `semilla.lock` y `semilla.lock.historial` (un bloque `vigente_hasta 2026-12-11`,
+25 en total). Ningún juez cambia.
+
+- **Por qué.** El commit `fb50e0e` de `SERNAFOR/master_produccion` (2026-12-11) cambió cuatro
+  piezas selladas de `semilla/CONGELADO/.claude/hooks/` (`entorno.ts`, `autoprueba.ts`,
+  `gate-antes-del-push.ts`, `dominio/inicio.ts`) para que busquen `../jueces` y
+  `../master_produccion` —los nombres de SERNAFOR— antes que `../coipo_jueces`, y llegó a
+  `main` SIN resellar: toda aplicación sembrada desde ese commit nacía con 4 `SEM-1` en
+  archivos que nadie tocó. Fue un error de la sesión que hizo el cambio (una IA), no de la
+  aplicación.
+- **Visto en rojo y en verde.** Una siembra de cero en una carpeta temporal, juzgada con el
+  lock de `v2.0.32`: 4 `SEM-1`. La misma siembra con este lock: ninguno (quedan sólo los
+  `FAB-8`/`FAB-9` de un `docs/CONSTRUCCION.md` sin llenar, que son de toda siembra nueva).
+- **Las ya sembradas** tienen los hooks del lock anterior, que quedó en el historial: `j12`
+  AVISA «atrasada», no bloquea. Se ponen al día con `sembrar.py --actualizar`.
+- **Lo que NO se midió.** `flota/consumidores.py` (el radio sobre la organización) no se
+  corrió: la máquina no tenía `gh`. Lo que respalda que nadie verde se pone rojo es el
+  mecanismo del historial, no una medición de hoy.
+
+Suite: 587 pruebas en verde; calibración inversa (`--perfil encuadre_operativo --modo
+bloqueante`) con salida 0. **`v2` se movió a esta versión el mismo día**, autorizado por
+Luis Monsalve en la conversación («corre todas las fases, haz todos los commit y push que
+necesites»). **Reversión:** antes `v2` apuntaba a
+`370bd1c718ea45b369c6b38be909bcb114cca8f2` (`v2.0.32`).
+
 ### Migrar a una mayor nueva
 
 Se cambia el `@vN` de cada `uses:` **a propósito**, uno a uno. No hay prisa: la
