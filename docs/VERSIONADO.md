@@ -1155,6 +1155,18 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.34`, 2026-12-12 — resellado: la purga restituida (A29) y el barrido de 100 siembras
+
+Sólo cambian `semilla.lock` y `semilla.lock.historial`. Ningún juez cambia. Autorizada por
+Luis Monsalve el 2026-12-12 («publica los jueces» y la reversión de la conservación permanente).
+**Reversión:** antes de este tag `v2` apuntaba a `45423ab` (`v2.0.33`).
+
+- **Por qué.** `SERNAFOR/master_produccion` `4a3fed6` añade la pieza sellada
+  `db/0000_13_purga_restituida.sql` y reescribe `test_log_inmutable.py` (91 archivos).
+- **Comprobado:** `sellar.py --comprobar` al día; suite 587 pruebas OK. **Radio: no lo
+  comprobé contra la flota.** La pieza es nueva y la prueba reescrita sólo la tienen las apps
+  que se pongan al día: lo que hoy coincide con el lock anterior pasa a «atrasada», que AVISA.
+
 ### `v2.0.33`, 2026-12-11 — resellado: los hooks sellados buscan los clones de SERNAFOR
 
 Sólo cambian `semilla.lock` y `semilla.lock.historial` (un bloque `vigente_hasta 2026-12-11`,
