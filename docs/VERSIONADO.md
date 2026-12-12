@@ -1155,6 +1155,25 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.35`, 2026-12-12 — j14 ignora el texto explicativo; resellado (demo-fabrica)
+
+Cambian `jueces/j14_construccion.py`, su prueba, `semilla.lock` y `semilla.lock.historial`.
+Encargo del dueño (empujar y publicar, 2026-12-12). **Reversión:** antes de este tag `v2`
+apuntaba a `eb8a9e6` (`v2.0.34`).
+
+- **j14 (FAB-8).** Un `[PENDIENTE]`/`[VERIFICAR]` dentro de un bloque de código, de código en
+  línea, de una cita (`>`) o de un comentario HTML ya no cuenta: explica la plantilla, no es un
+  campo sin rellenar. La introducción de la propia plantilla de la semilla lo traía en código.
+  Las líneas de los demás no cambian. Pruebas nuevas en `tests/test_j14_construccion.py`
+  (vistas rojas antes; mutante «sin bloques de código» muerto). Sólo puede QUITAR hallazgos.
+- **Calibrado al revés:** `demo-fabrica` 0 bloqueantes (igual); `coipo_app` 0/46 avisos
+  (igual); `coipo_firms` pasa de 1 bloqueante a 0, y era justo este falso positivo
+  (`` `[VERIFICAR]` `` en prosa de su `docs/CONSTRUCCION.md`, línea 389).
+- **Resellado.** `SERNAFOR/master_produccion` `a597a38` cambia cuatro hooks sellados
+  (`entorno.ts`, `gate-antes-del-push.ts`, `dominio/inicio.ts`, `autoprueba.ts`): buscan
+  `../jueces-sernafor` antes que `../jueces` y `../coipo_jueces`.
+- **Comprobado:** suite entera 589 OK (antes del resellado; el resellado no toca código).
+
 ### `v2.0.34`, 2026-12-12 — resellado: la purga restituida (A29) y el barrido de 100 siembras
 
 Sólo cambian `semilla.lock` y `semilla.lock.historial`. Ningún juez cambia. Autorizada por

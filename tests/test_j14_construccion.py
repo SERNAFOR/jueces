@@ -107,6 +107,26 @@ class PruebaNegativas(Base):
         self.assertEqual(5, len(pendientes), [h.linea for h in pendientes])
         self.assertEqual([3, 5, 8, 11, 13], [h.linea for h in pendientes])
 
+    def test_el_texto_explicativo_no_cuenta_como_pendiente(self):
+        # demo-fabrica (2026-12-12): la intro de la plantilla dice «`[PENDIENTE]`» en código,
+        # y un informe lo cita en una cita o en un bloque de código: no son campos.
+        explicativo = (
+            "\nEl juez bloquea si queda un `[PENDIENTE]` en un campo.\n"
+            "\n> La plantilla traía `[VERIFICAR]` y [PENDIENTE] en la cita.\n"
+            "\n```\nfecha: [PENDIENTE] AAAA-MM-DD\n```\n"
+            "\n<!-- [PENDIENTE] comentario -->\n"
+        )
+        r = self.sembrado(construccion=COMPLETO + explicativo)
+        self.assertEqual(
+            [], [h for h in r.bloqueantes if "PENDIENTE" in h.mensaje or "VERIFICAR" in h.mensaje]
+        )
+
+    def test_un_pendiente_tras_un_bloque_de_codigo_sigue_contando(self):
+        r = self.sembrado(construccion=COMPLETO + "\n```\nx\n```\n\nnota: [PENDIENTE] algo\n")
+        pendientes = [h for h in r.bloqueantes if "[PENDIENTE]" in h.mensaje]
+        self.assertEqual(1, len(pendientes))
+        self.assertEqual(COMPLETO.count("\n") + 6, pendientes[0].linea)
+
     def test_cada_campo_que_falta_bloquea(self):
         # Escritos aquí y no leídos de `j14.CAMPOS`: si el juez dejara de exigir uno,
         # la prueba tiene que ponerse roja, no encogerse con él. Pasó en la mutación.

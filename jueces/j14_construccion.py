@@ -233,10 +233,38 @@ def _no_versionado(repo: Repo, r: Resultado, nuevo: bool, contexto: str) -> None
             )
 
 
+_CERCA = re.compile(r"^ {0,3}(```|~~~)")
+_CODIGO_EN_LINEA = re.compile(r"`[^`\n]*`")
+_COMENTARIO = re.compile(r"<!--.*?-->", re.S)
+
+
+def _sin_texto_explicativo(texto: str) -> str:
+    """`texto` con los bloques de código, el código en línea, las citas (`>`) y los
+    comentarios HTML en blanco, CONSERVANDO las posiciones (para que la línea siga siendo la
+    misma). Un `[PENDIENTE]` ahí explica la plantilla, no es un campo sin rellenar: hasta el
+    2026-12-12 se contaba, y la intro de la plantilla de la semilla («queda algún
+    `[PENDIENTE]`») bloqueaba sola (demo-fabrica)."""
+
+    def blanco(m: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", m.group(0))
+
+    texto = _COMENTARIO.sub(blanco, texto)
+    lineas, dentro = [], False
+    for linea in texto.split("\n"):
+        cerca = bool(_CERCA.match(linea))
+        if dentro or cerca or linea.lstrip().startswith(">"):
+            lineas.append(" " * len(linea))
+        else:
+            lineas.append(_CODIGO_EN_LINEA.sub(blanco, linea))
+        if cerca:
+            dentro = not dentro
+    return "\n".join(lineas)
+
+
 def _forma(r: Resultado, nuevo: bool, contexto: str, texto: str) -> tuple[list[str], list[str]]:
     """La forma de `CONSTRUCCION.md`: sin pendientes, con sus campos, una metodología,
     algún `correlation_id` y `registrado:`. Devuelve (metodologías, correlation_id)."""
-    for m in PENDIENTE.finditer(texto):
+    for m in PENDIENTE.finditer(_sin_texto_explicativo(texto)):
         _anota(
             r,
             nuevo,
