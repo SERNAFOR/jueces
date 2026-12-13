@@ -21,7 +21,7 @@ c3b19b040a9b12a1b831a12885810d31f48c46eb0b566e7d3defcd2ba9788eaa  .claude/hooks/
 5ec484149b5c0755d4284ad66430010e48a6559e91d49d34560bb15a177a2056  .claude/hooks/dominio/selladas.ts
 993d09680314e30e56b524eb72a3752b4722e79e5a6cb1437bb0fb2ee5b23969  .claude/hooks/dominio/shell.ts
 80636df9db5785f5a891c8e83f7e7044431ed8d53f0726df63e3a20f998577ea  .claude/hooks/entorno.ts
-a71cf99ef84f36668760ea0bf25d98849c1d1a45c570b3b667f4c7a8de5d06c8  .claude/hooks/gate-antes-del-push.ts
+0234ac133d6b95366dca6527bcddaba0e99ccc16b51f65d59288c08b605482b3  .claude/hooks/gate-antes-del-push.ts
 2c8f9e91a69a3f0cee3434b54665f259ae33f8c47fc877c98a98967ffb73056b  .claude/hooks/inicio-de-sesion.ts
 4f23a64d434bf307a232d995c41bc7f5f6a5d47ade16ad8ae3cd257e0b971cf3  .claude/hooks/package.json
 f9a20f7247ab9dc67f060ebb595f751dab40e1fc39800890dba6d9d31dd4b290  .claude/hooks/proteger-selladas.ts

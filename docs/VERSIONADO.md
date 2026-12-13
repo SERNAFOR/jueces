@@ -1155,6 +1155,13 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.37`, 2026-12-13 — resellado (hook partido por oxlint)
+
+Cambian sólo `semilla.lock` y `semilla.lock.historial`. `gate-antes-del-push.ts` de `v2.0.36`
+superaba la complejidad 10 de oxlint en `juzgarArbol` (CI de la fábrica rojo); se separó
+`veredictoRojo`, mismo comportamiento (autoprueba 99 casos). **Reversión:** antes `v2`
+apuntaba a `293a352` (`v2.0.36`).
+
 ### `v2.0.36`, 2026-12-13 — resellado (seis defectos vistos en lab)
 
 Cambian sólo `semilla.lock`, `semilla.lock.historial` y este archivo; ningún juez. Encargo
