@@ -1155,6 +1155,14 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.38`, 2026-12-13 — resellado (guard sin IP y negación auditada)
+
+Cambian sólo `semilla.lock` y `semilla.lock.historial` (fábrica `4f6298f`). `guard_bd.py`
+tampoco imprime la IP resuelta que psycopg pone tras el host (LAB-6 con prueba,
+`probar_guard_bd.py` de la fábrica); `test_auditoria_y_accesos.py` suma la prueba de que
+una negación 403 deja `autorizacion.endpoint.denegar` en `log_auditoria`. **Reversión:**
+antes `v2` apuntaba a `6e25369` (`v2.0.37`).
+
 ### `v2.0.37`, 2026-12-13 — resellado (hook partido por oxlint)
 
 Cambian sólo `semilla.lock` y `semilla.lock.historial`. `gate-antes-del-push.ts` de `v2.0.36`
