@@ -1155,6 +1155,18 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.36`, 2026-12-13 — resellado (seis defectos vistos en lab)
+
+Cambian sólo `semilla.lock`, `semilla.lock.historial` y este archivo; ningún juez. Encargo
+del dueño («Arregla la fábrica», 2026-12-13). **Reversión:** antes de este tag `v2` apuntaba
+a `172b34a` (`v2.0.35`).
+
+- **Resellado.** `SERNAFOR/master_produccion` cambia cuatro piezas selladas:
+  `.claude/hooks/gate-antes-del-push.ts`, `.claude/hooks/dominio/empuje.ts` y
+  `.claude/hooks/autoprueba.ts` (a la rama `lab` no detiene FAB-9; ESTADO `LAB-2`) y
+  `backend/tests/arnes/guard_bd.py` (no imprime host, puerto ni base; `LAB-6`).
+- **Comprobado:** suite entera de los jueces en verde; el resellado no toca código.
+
 ### `v2.0.35`, 2026-12-12 — j14 ignora el texto explicativo; resellado (demo-fabrica)
 
 Cambian `jueces/j14_construccion.py`, su prueba, `semilla.lock` y `semilla.lock.historial`.
