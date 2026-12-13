@@ -434,10 +434,55 @@ def _faltas_de_set(d: Directiva) -> list[Falta]:
     return faltas
 
 
+# Desde el 2026-12-13 (decisión de Luis Monsalve; `sembrar.py --terreno --subida-maxima` de la
+# fábrica) el archivo admite además `set $permiso_terreno ""|"self";` —con "self" el `map` del
+# nginx sellado enciende ubicación y micrófono para el propio origen, nada más; otro valor cae
+# en la política cerrada, pero se rechaza igual para que nadie crea que abrió algo—, y el
+# límite de subida, de 1k a 25m:
+# nginx guarda el cuerpo en /tmp, que el compose deja en 32 MB, y `0` lo dejaría sin límite.
+PERMISO = "$permiso_terreno"
+VALOR_DE_PERMISO = frozenset(("", "self"))
+SUBIDA = re.compile(r"^(\d+)([km])$")
+SUBIDA_MAXIMA_KB = 25 * 1024
+
+
+def _falta_de_permiso(d: Directiva) -> list[Falta]:
+    if d.palabras[2] in VALOR_DE_PERMISO:
+        return []
+    return [
+        Falta(
+            d.linea,
+            f"«{d.palabras[2]}» en `{d.palabras[1]}`: sólo vacío o `self`",
+            d.palabras[2],
+        )
+    ]
+
+
+def _falta_de_subida(d: Directiva) -> list[Falta]:
+    m = SUBIDA.match(d.palabras[1]) if len(d.palabras) == 2 else None
+    kb = int(m.group(1)) * (1024 if m.group(2) == "m" else 1) if m else 0
+    if 1 <= kb <= SUBIDA_MAXIMA_KB:
+        return []
+    valor = " ".join(d.palabras[1:])
+    return [
+        Falta(
+            d.linea,
+            f"`client_max_body_size {valor}`: va de 1k a 25m (el /tmp de nginx es de 32 MB)",
+            valor,
+        )
+    ]
+
+
 def faltas_de_origenes(texto: str) -> list[Falta]:
     faltas: list[Falta] = []
     for d in directivas(texto):
+        if d.cierre == ";" and d.palabras[:1] == ("client_max_body_size",):
+            faltas += _falta_de_subida(d)
+            continue
         if d.cierre == ";" and len(d.palabras) == 3 and d.palabras[0] == "set":
+            if d.palabras[1] == PERMISO:
+                faltas += _falta_de_permiso(d)
+                continue
             faltas += _faltas_de_set(d)
             continue
         if d.cierre == "}" and not d.palabras:

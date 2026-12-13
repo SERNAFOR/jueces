@@ -495,6 +495,31 @@ class PruebaSeg4(Base):
         )
         self.assertSinRegla("SEG-4")
 
+    def test_terreno_y_subida_valen_en_su_forma(self):
+        # `sembrar.py --terreno --subida-maxima 20m` de la fábrica (2026-12-13).
+        self.sano()
+        self.con_origenes(
+            'set $permiso_terreno "self";',
+            "client_max_body_size 20m;",
+        )
+        self.assertSinRegla("SEG-4")
+
+    def test_terreno_y_subida_fuera_de_su_forma_bloquean(self):
+        malas = {
+            "«*» en `$permiso_terreno`": 'set $permiso_terreno "*";',
+            "«(self)» en `$permiso_terreno`": 'set $permiso_terreno "(self)";',
+            "`$permiso_camara` no es": 'set $permiso_camara "self";',
+            "`client_max_body_size 0`": "client_max_body_size 0;",
+            "`client_max_body_size 100m`": "client_max_body_size 100m;",
+            "`client_max_body_size 1g`": "client_max_body_size 1g;",
+        }
+        for fragmento, linea in malas.items():
+            with self.subTest(linea=linea):
+                self.sano()
+                self.con_origenes("# cabecera", linea)
+                h = self.assertRegla("SEG-4", "BLOQUEA", fragmento)
+                self.assertEqual(2, h.linea)
+
     def test_se_suprime_y_se_cuenta(self):
         self.sano()
         self.con_origenes(

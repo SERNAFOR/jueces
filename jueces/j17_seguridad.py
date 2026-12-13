@@ -19,7 +19,9 @@ nuevo»):
          `--hash=sha256:`, y trae todo lo que piden `requirements.txt` y sus `-r`. (V-04)
   SEG-4  `frontend/nginx-origenes.conf`, los orígenes que la aplicación añade a su CSP:
          sólo `set $csp_<directiva>_extra`, cada fuente `https://host`, `data:` o `blob:`,
-         y en `script-src` ni `data:` ni `blob:`. (V-08)
+         y en `script-src` ni `data:` ni `blob:`. (V-08) Desde el 2026-12-13, también
+         `set $permiso_terreno ""|"self"` (ubicación y micrófono) y
+         `client_max_body_size` de 1k a 25m (`sembrar.py --terreno --subida-maxima`).
 
 SÓLO LO QUE LA APLICACIÓN EDITA. El `docker-compose.fragmento.yml`, el `nginx.conf`, el
 `Dockerfile` y `requirements-base.txt` son piezas selladas: si se editan, las ve `j12`
@@ -415,7 +417,8 @@ MANIFESTACION_CSP = (
 )
 ARREGLO_CSP = (
     'cada línea, `set $csp_<script|style|img|font|connect|worker>_extra "https://host …";` '
-    "con orígenes https concretos; `data:` y `blob:` sólo fuera de `script`. Lo mismo exige "
+    "con orígenes https concretos; `data:` y `blob:` sólo fuera de `script`; `$permiso_terreno` "
+    "vacío o `self` y `client_max_body_size` de 1k a 25m. Lo mismo exige "
     "`src/guardias/politica-de-contenido.test.ts` de la aplicación. Si hace falta otra cosa, "
     "va a la fábrica, no aquí"
 )

@@ -1155,6 +1155,19 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.40`, 2026-12-13 — resellado y SEG-4 con terreno y límite de subida
+
+Decisión de Luis Monsalve del 2026-12-13 (fábrica `63912d7`, DEC-2 a DEC-4). Resellado:
+`identidad.normalizar_rol` quita tildes y cambia espacios y guiones por `_`, y `exigir_rol` la
+usa; `test_normalizar_rol.py` nueva; `nginx.conf` con `client_max_body_size 1m;` escrito y la
+Permissions-Policy como `map $permiso_terreno` (su `default`, la política cerrada de siempre).
+`j17` SEG-4 admite en `nginx-origenes.conf` `set $permiso_terreno ""|"self";` y
+`client_max_body_size` de 1k a 25m, y bloquea cualquier otro valor
+(`tests/test_j17_seguridad.py`, rojo con `"*"` admitido). **Incidente de la publicación:** `v2`
+apuntó durante cerca de un minuto a `7df65f9`, un primer intento de esta misma versión con
+el número `v2.0.39` que otra sesión ya había publicado; se devolvió a `170ef76` y `7df65f9`
+no quedó en `main`. **Reversión:** antes `v2` apuntaba a `170ef76` (`v2.0.39`).
+
 ### `v2.0.39`, 2026-12-13 — resellado (guard sin la dirección entre comillas)
 
 Cambian sólo `semilla.lock` y `semilla.lock.historial` (fábrica `b0fbf5f`): una línea del
