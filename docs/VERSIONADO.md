@@ -1155,6 +1155,15 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.39`, 2026-12-13 — resellado (guard sin la dirección entre comillas)
+
+Cambian sólo `semilla.lock` y `semilla.lock.historial` (fábrica `b0fbf5f`): una línea del
+lock, la de `backend/tests/arnes/guard_bd.py`. Con el host dado por nombre, psycopg escribe
+la IP resuelta entre comillas (`"127.0.0.1"`) y `_sin_destino` la dejaba pasar; caso nuevo
+en `probar_guard_bd.py` de la fábrica. Radio medido antes de publicar con
+`flota/consumidores.py --por-ficha` sobre SERNAFOR: 41 consumidores, 0 frenarían el
+despliegue. **Reversión:** antes `v2` apuntaba a `0465ed3` (`v2.0.38`).
+
 ### `v2.0.38`, 2026-12-13 — resellado (guard sin IP y negación auditada)
 
 Cambian sólo `semilla.lock` y `semilla.lock.historial` (fábrica `4f6298f`). `guard_bd.py`
