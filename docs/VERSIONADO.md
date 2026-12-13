@@ -1155,6 +1155,29 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.41`, 2026-12-13 — la unificación de las dos sesiones del día
+
+Encargo de Luis Monsalve del 2026-12-13 («unifica ambas versiones y haz una nueva versión»).
+Ese día dos sesiones publicaron en paralelo: una `v2.0.36`, `v2.0.37`, `v2.0.38` y `v2.0.40`
+(LAB, ARR y DEC de la fábrica), la otra `v2.0.39` (guard sin la dirección entre comillas). Esta
+versión **no cambia ningún juez ni el lock**: `sellar.py --escribir` dejó `semilla.lock` y su
+historial como estaban, porque la unificación no tocó ninguna pieza sellada. Lo que se revisó
+y cómo quedó está en `docs/ESTADO.md` de la fábrica, fila `UNI-1`:
+
+- **`guard_bd.py`**: los arreglos de `v2.0.36`, `v2.0.38` y `v2.0.39` no son duplicados. Son
+  tres capas de `_sin_destino`, una por forma del mensaje de psycopg; quitando cada una,
+  `probar_guard_bd.py` da 3, 4 y 1 fallos.
+- **`normalizar_rol`**: una sola función con la regla de DEC-2 (sellada, `v2.0.40`). La prueba
+  del ESQUELETO, que no está en el lock, deja de repetir la regla y fija sólo que haya una
+  definición (roja con una segunda `def normalizar_rol` en `valores.py`).
+- **Este archivo**: las entradas desde `v2.0.33` van de la más nueva a la más antigua, también
+  ésta. El incidente de la publicación de `v2.0.40` (`v2` un minuto en `7df65f9`) queda escrito
+  en esa entrada y no se repite aquí.
+
+**Comprobado:** suite de los jueces en verde; siembra de cero con `tabla`, `formulario` y `cron`
+juzgada en bloqueante: 0 bloqueantes, 0 avisos. **Reversión:** antes `v2` apuntaba a `f5abf38`
+(`v2.0.40`).
+
 ### `v2.0.40`, 2026-12-13 — resellado y SEG-4 con terreno y límite de subida
 
 Decisión de Luis Monsalve del 2026-12-13 (fábrica `63912d7`, DEC-2 a DEC-4). Resellado:
