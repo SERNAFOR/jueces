@@ -171,3 +171,49 @@ class PruebaMaq1(CasoConRepo):
         self.assertTrue(
             [n for n in r.no_evaluado if "PROCEDENCIA.md" in n and "sha256" in n], r.no_evaluado
         )
+
+
+class PruebaMaq2(CasoConRepo):
+    """MAQ-2: una aplicación que adoptó una maqueta y no construyó nada de su negocio.
+
+    El caso real (2026-12-14, Luis Monsalve): la fábrica sembró desde una maqueta y la
+    aplicación nació con la cara y los roles, sin una tabla ni una pantalla del negocio, y
+    ningún control lo dijo. Fixtures sintéticos."""
+
+    MODULO = j12
+
+    def setUp(self):
+        super().setUp()
+        self.lock = Path(self.repo.dir) / "semilla.lock.prueba"
+        self.lock.write_text(f"{'0' * 64}  frontend/nginx.conf\n", encoding="utf-8")
+        self._real, j12.LOCK = j12.LOCK, self.lock
+        self.addCleanup(lambda: setattr(j12, "LOCK", self._real))
+        self.repo.escribe("frontend/nginx.conf", "server {}\n")
+        self.repo.escribe("maqueta/PROCEDENCIA.md", _procedencia())
+        self.repo.escribe("frontend/src/maqueta/css/styles.css", CSS)
+        self.repo.escribe("db/0000_03_log_auditoria.sql", "CREATE TABLE log_auditoria (id int);\n")
+
+    def _maq2(self):
+        return [h for h in self.repo.juzga().hallazgos if h.regla == "MAQ-2"]
+
+    def test_adoptada_y_sin_una_tabla_propia_avisa(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.assertAvisa("adoptó una maqueta y no tiene ninguna tabla propia")
+
+    def test_una_tabla_en_un_comentario_no_es_una_tabla(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.repo.escribe("db/0001_negocio.sql", "-- CREATE TABLE empresa (id int);\nSELECT 1;\n")
+        self.assertEqual(1, len(self._maq2()))
+
+    def test_con_una_tabla_propia_no_avisa(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.repo.escribe("db/0001_negocio.sql", "create table if not exists empresa (id int);\n")
+        self.assertEqual([], self._maq2())
+
+    def test_sin_maqueta_no_se_juzga(self):
+        self.repo.escribe(".semilla", SIN_MAQUETA)
+        self.assertEqual([], self._maq2())
+
+    def test_maq2_nunca_bloquea(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.assertFalse([h for h in self.repo.juzga().bloqueantes if h.regla == "MAQ-2"])

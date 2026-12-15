@@ -774,6 +774,49 @@ def _maqueta(repo: Repo, r: Resultado) -> None:
                 _MANIFESTACION_MAQ,
                 arreglo=arreglo,
             )
+    _sin_negocio(repo, r)
+
+
+_TABLA = re.compile(r"\bcreate\s+table\b", re.IGNORECASE)
+_COMENTARIO_SQL = re.compile(r"/\*[\s\S]*?\*/|--[^\n]*")
+
+
+def _sin_negocio(repo: Repo, r: Resultado) -> None:
+    """MAQ-2: la aplicación adoptó una maqueta y no tiene ninguna tabla propia.
+
+    El 2026-12-14 una aplicación sembrada con `--maqueta` nació con la cara y los roles y
+    nada del negocio que la maqueta mostraba, y los doce jueces salieron en verde o en
+    NO_APLICA: ninguno mira si el negocio existe. Esto mira lo único que se decide sin
+    adivinar: un `db/*.sql` propio (fuera de los `0000_*` de la semilla) con un
+    `CREATE TABLE`, sin contar comentarios. AVISA, no bloquea: recién sembrada, una
+    aplicación ESTÁ así, y es lo correcto hasta que empieza el porte (decisión de Luis
+    Monsalve del 2026-12-14: aviso primero).
+    """
+    propios = [
+        v
+        for v in repo.versionados()
+        if v.startswith("db/")
+        and v.endswith(".sql")
+        and not v.rsplit("/", 1)[-1].startswith("0000_")
+    ]
+    tablas = sum(
+        len(_TABLA.findall(_COMENTARIO_SQL.sub(" ", repo.texto(v) or ""))) for v in propios
+    )
+    r.comprobo(f"MAQ-2: {tablas} tabla(s) propia(s) en {len(propios)} `db/*.sql` de la aplicación")
+    if tablas:
+        return
+    r.avisa(
+        "MAQ-2",
+        MARCADOR,
+        "la aplicación adoptó una maqueta y no tiene ninguna tabla propia en `db/`: tiene "
+        "la cara y los roles, y nada del negocio que la maqueta muestra",
+        "se envía a lab o a producción una cáscara que se ve como lo que aprobó el "
+        "cliente y no guarda nada: quien la prueba entra, ve su rol y no puede hacer "
+        "nada de lo que hacía en la maqueta",
+        arreglo="portar el negocio por `prompts/06-portar-una-maqueta.md` de la fábrica: "
+        "el inventario está en `docs/MAQUETA.md`, y `python semilla/comprobar_modelo.py "
+        "--repo .` (en la fábrica) dice qué falta",
+    )
 
 
 if __name__ == "__main__":
