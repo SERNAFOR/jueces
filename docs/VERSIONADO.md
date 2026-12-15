@@ -1155,6 +1155,31 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.42`, 2026-12-15 — MAQ-2: la aplicación que adoptó una maqueta y no tiene negocio
+
+Encargo de Luis Monsalve del 2026-12-14 (que la fábrica se acerque al modelo de negocio de
+la maqueta; lo dudoso lo decide el área usuaria y el comprobador **avisa, no bloquea**).
+`j12` gana la regla `MAQ-2` (`b0bc687`): **AVISA** sobre `.semilla` cuando la aplicación
+declara `maqueta:` y ningún `db/*.sql` versionado fuera de `0000_*` trae un `CREATE TABLE`
+(los comentarios SQL no cuentan). Es el caso medido en la flota: una aplicación con la cara de
+la maqueta y ninguna tabla propia pasaba el gate igual que una terminada. **No cambia el
+lock** ni ninguna regla existente.
+
+**Es `v2.x` y no una mayor:** la regla sólo avisa, así que nadie que hoy está verde se pone
+rojo. El radio **no se midió** con `flota/consumidores.py`: se apoya en que un AVISA no cambia
+la salida del gate.
+
+**Comprobado sobre `b0bc687`:** suite entera en verde (596, 5 nuevas en `PruebaMaq2`);
+mutación vista en rojo 2/2 (no avisar nunca; contar un `CREATE TABLE` comentado); calibración
+inversa (`--perfil encuadre_operativo --modo bloqueante`) con 0 bloqueantes; `ruff check` y
+`ruff format --check` limpios; run de `Autotest` 49440325156 con
+`el-reusable-lo-valida-github` en verde; una siembra de cero con `--maqueta` juzgada con este
+árbol da `[AVISA] MAQ-2 .semilla`.
+
+**`v2` se movió a esta versión el 2026-12-15** (autorizado por Luis Monsalve ese día: «Si
+todo a main», a la pregunta de publicar `v2.0.42` y mover `v2`). **Reversión:** antes `v2`
+apuntaba a `b6d00b9` (`v2.0.41`).
+
 ### `v2.0.41`, 2026-12-13 — la unificación de las dos sesiones del día
 
 Encargo de Luis Monsalve del 2026-12-13 («unifica ambas versiones y haz una nueva versión»).
