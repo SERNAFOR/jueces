@@ -1,7 +1,11 @@
-# coipo_jueces
+# jueces (antes coipo_jueces)
 
 Verificadores ejecutables de la flota COIPO / CONAF. Se distribuyen como
 **workflow reusable**, nunca por copia.
+
+El repositorio es `SERNAFOR/jueces` y la fábrica, `SERNAFOR/master_produccion`. Los nombres
+`coipo_jueces` y `coipo_master_produccion` de este documento son los mismos repositorios
+antes de pasar a SERNAFOR; el marcador `coipo-jueces:ignorar(...)` no cambió.
 
 ```yaml
 # .github/workflows/ci.yml de cualquier app
