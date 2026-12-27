@@ -1155,9 +1155,10 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
-### Sin publicar, 2026-12-27 — auditoría integral: falsos rojos, falsos verdes que avisan y fallos del motor
+### `v2.0.43`, 2026-12-27 — auditoría integral y resellado
 
-**No tiene número ni tag.** Publicarla, y mover `v2`, requiere la autorización de Luis Monsalve.
+Falsos rojos, falsos verdes que avisan y fallos del motor (`245f4e8`), más el lock de la
+fábrica `ca1f58d`.
 
 - **Dejan de bloquear casos correctos:** `DK-3`, `DK-4`, `G8-4`, `G8-8`, `G8-9`, `COD-3`,
   `UI-3` y `UI-15`.
@@ -1167,11 +1168,28 @@ en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d
 - **Motor y workflows:** `resumen.yml` ya no rompe el build si falta el token, las anotaciones
   se escapan, la consola de Windows no tumba el gate y cuatro entradas que hacían fallar a un
   juez se leen o se anotan.
+- **Resellado:** la fábrica cambió piezas selladas ese día (`512feb8`) y su CI estaba en rojo
+  por el lock. `semilla.lock` pasa de 92 a 94 piezas y el historial suma un bloque (33).
 
 Va en `v2.x`: en la calibración, sobre 186 de los 192 repositorios con git del disco, ninguno
 pasa de verde a rojo. Los otros 6 no terminaron a tiempo y no se compararon. El resultado está en
 `docs/auditoria_integral/05_validacion_y_pruebas.md`; el detalle de cada
-cambio, en `04_correcciones_aplicadas.md`. El lock no cambia.
+cambio, en `04_correcciones_aplicadas.md`.
+
+**Radio medido antes de publicar**, sobre la rama por defecto de los 22 repositorios de
+SERNAFOR que llaman a `verificar.yml@v2` (12 en bloqueante), leídos del remoto y juzgados en
+modo bloqueante con el motor publicado, con el nuevo y con el nuevo más el lock resellado:
+ninguno gana un `BLOQUEA` ni cambia de resultado. El motor nuevo añade un aviso en 2; con el
+lock, 18 suman entre 1 y 23 avisos, por piezas atrasadas. No se usó `flota/consumidores.py`.
+Los repositorios que fijan un `vN.N.N` no se mueven con esta versión.
+
+**Comprobado:** suite entera en verde (704), gate propio con 0 bloqueantes, `ruff check` y
+`ruff format --check` limpios. Una siembra de cero con la fábrica `ca1f58d` da 22 `BLOQUEA`
+(`SEM-1`) con `v2.0.42` y 0 con esta versión.
+
+**`v2` se movió a esta versión el 2026-12-27** (autorizado por Luis Monsalve ese día: «publica
+v2.0.43 y mueve v2», y el resellado, consultado aparte). **Reversión:** antes `v2` apuntaba a
+`cdb0b82` (`v2.0.42`).
 
 ### `v2.0.42`, 2026-12-15 — MAQ-2: la aplicación que adoptó una maqueta y no tiene negocio
 

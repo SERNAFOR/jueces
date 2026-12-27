@@ -25,7 +25,7 @@ Quedan 7 problemas sin corregir y 4 corregidos en parte. En casi todos la razón
 
 ## Decisiones que hacen falta
 
-1. **Publicar.** Los cambios no tienen commit, número ni tag. Las aplicaciones siguen usando `v2.0.42`.
+1. **Publicar.** Resuelto: salió como `v2.0.43` el mismo 2026-12-27, y `v2` apunta a esa versión.
 2. **Abrir `v3`.** Es la vía para que bloqueen los 20 casos que hoy sólo avisan y para resolver A6, A21, A22 y C6. Antes hay que medir cuántos repositorios quedarían rojos.
 3. **Revisar avisos de `G8-4` en otros repositorios.** Lo que `j09` ve ahora por primera vez hay que mirarlo a mano en cada uno. El detalle se entregó a quien encargó la auditoría; este repositorio es público y no lo incluye.
 

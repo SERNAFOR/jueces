@@ -6,7 +6,7 @@ Auditoría integral de `jueces`, 2026-12-27, sobre el commit `ffeb9d8`.
 
 El repositorio partía sano por fuera, con todas sus pruebas en verde, pero algunos jueces no hacían lo que `REGLAS.md` promete. Se encontraron 76 problemas y se corrigieron 65. Ningún repositorio de los 186 comparados pasa de verde a rojo con los cambios.
 
-**Los cambios no están publicados.** Las aplicaciones siguen usando `v2.0.42`.
+**Los cambios se publicaron en `v2.0.43`** el mismo día. Los reciben los repositorios que siguen `v2`; los que fijan una versión exacta siguen con la suya.
 
 ## Balance
 
@@ -33,7 +33,7 @@ El repositorio partía sano por fuera, con todas sus pruebas en verde, pero algu
 - `README.md`, `CLAUDE.md`, `REGLAS.md`, `DEUDA.md`, `docs/ERS.md` y `docs/VERSIONADO.md`.
 - `semilla.lock` y su historial, sólo por sus pruebas y sus citas. Los genera la fábrica y no se editan aquí.
 
-No se examinó la fábrica ni el servidor de IGNUS, que son otros repositorios. Tampoco se ejecutó nada en GitHub Actions.
+No se examinó la fábrica ni el servidor de IGNUS, que son otros repositorios. GitHub Actions se ejecutó después de la auditoría, al integrar los cambios.
 
 ## Qué cambió
 
@@ -56,7 +56,7 @@ Dos riesgos se comprobaron y resultaron errores (C16 y A23); se corrigieron. Dos
 - **20 casos sólo avisan.** Quien no lea los avisos no los verá hasta que exista `v3`.
 - **6 repositorios no se compararon** en la calibración conjunta porque no terminaron a tiempo.
 
-Los demás están en [06](06_problemas_pendientes.md), con las decisiones que hacen falta: publicar, abrir `v3` y revisar los avisos nuevos de `G8-4`.
+Los demás están en [06](06_problemas_pendientes.md), con las decisiones que hacen falta: abrir `v3` y revisar los avisos nuevos de `G8-4`.
 
 ## Documentos
 

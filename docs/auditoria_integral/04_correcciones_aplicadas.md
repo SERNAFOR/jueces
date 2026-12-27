@@ -107,6 +107,6 @@ No se tocaron `semilla.lock`, su historial, `ruff.toml`, `verificar.yml`, `alert
 ## Otros archivos
 
 - `README.md`: dice cuándo sale 1 el modo `advisory`.
-- `docs/VERSIONADO.md`: entrada «Sin publicar, 2026-12-27», sin número ni tag.
+- `docs/VERSIONADO.md`: entrada de la auditoría, publicada como `v2.0.43`.
 - `CLAUDE.md`: nombra la prueba nueva y los dos reusables.
 - `docs/auditoria_integral/verificar_citas.py`: la herramienta de citas de [01](01_metodologia.md).

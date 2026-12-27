@@ -1,6 +1,6 @@
 # 5. Validación y pruebas
 
-Todo se ejecutó el 2026-12-27, en local. **GitHub Actions no se ha ejecutado con estos cambios**, porque no hay commit.
+Todo se ejecutó el 2026-12-27, en local. Después, `Autotest` pasó en GitHub Actions sobre el commit `245f4e8` (run 52138159401).
 
 ## Resultado
 
