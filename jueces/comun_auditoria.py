@@ -17,6 +17,7 @@ la prueba de trazabilidad lo vea (lee `jueces/j*.py`).
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 
 from comun import Repo
@@ -55,6 +56,64 @@ ARREGLO = (
 class Falta:
     archivo: str
     mensaje: str
+    # Lo que hasta el 2026-12-27 salía verde: AVISA con cualquier fecha de siembra, porque
+    # bloquearlo pondría rojo a quien hoy pasa y eso es una mayor nueva (docs/VERSIONADO.md).
+    solo_avisa: bool = False
+
+
+def _arbol(fuente: str) -> ast.AST | None:
+    """El árbol de un archivo Python, o None si no compila: entonces no se afirma nada."""
+    try:
+        return ast.parse(fuente)
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _llama(fuente: str, funcion: str) -> bool:
+    """¿El código LLAMA a `funcion`? Un comentario o un docstring que la nombra no es llamarla."""
+    arbol = _arbol(fuente)
+    if arbol is None:
+        return True
+    return any(
+        isinstance(n, ast.Call)
+        and (getattr(n.func, "id", None) == funcion or getattr(n.func, "attr", None) == funcion)
+        for n in ast.walk(arbol)
+    )
+
+
+def _usa_texto(fuente: str, texto: str) -> bool:
+    """¿Alguna cadena del código contiene `texto`? No cuentan comentarios ni docstrings."""
+    arbol = _arbol(fuente)
+    if arbol is None:
+        return True
+    sueltas = {id(n.value) for n in ast.walk(arbol) if isinstance(n, ast.Expr)}
+    return any(
+        isinstance(n, ast.Constant)
+        and isinstance(n.value, str)
+        and texto in n.value
+        and id(n) not in sueltas
+        for n in ast.walk(arbol)
+    )
+
+
+def _solo_nombrado(repo: Repo) -> list[Falta]:
+    """El montaje o la ruta que el texto nombra y el código no usa (2026-12-27)."""
+    faltas: list[Falta] = []
+    principal = repo.texto(MAIN) or ""
+    if MONTAJE in principal and not _llama(principal, MONTAJE.rstrip("(")):
+        faltas.append(
+            Falta(MAIN, "`main.py` nombra `montar_acceso(` y no la llama: no monta el acceso", True)
+        )
+    actividad = repo.texto(RUTA_ACTIVIDAD) or ""
+    if ULTIMOS_INGRESOS_API in actividad and not _usa_texto(actividad, ULTIMOS_INGRESOS_API):
+        faltas.append(
+            Falta(
+                RUTA_ACTIVIDAD,
+                "`ultimos-ingresos` sólo aparece en un comentario: ninguna ruta lo sirve",
+                True,
+            )
+        )
+    return faltas
 
 
 def lo_que_falta(repo: Repo) -> list[Falta] | None:
@@ -84,6 +143,7 @@ def lo_que_falta(repo: Repo) -> list[Falta] | None:
                 "no hay ruta de últimos ingresos (`GET /api/v1/actividad/ultimos-ingresos`)",
             )
         )
+    faltas += _solo_nombrado(repo)
     if "frontend/package.json" in versionados:
         for vista in (VISTA_ACTIVIDAD, VISTA_INGRESOS):
             if vista not in versionados:

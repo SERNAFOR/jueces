@@ -226,16 +226,46 @@ ARREGLO_PUERTO_FRENTE = (
 )
 
 
-def _linea_del_servicio(texto: str, nombre: str) -> int | None:
+def _primera_mencion(texto: str, nombre: str) -> int | None:
     m = re.search(rf"^[ \t]+{re.escape(nombre)}[ \t]*:", texto, re.MULTILINE)
     return texto[: m.start()].count("\n") + 1 if m else None
+
+
+def _linea_del_servicio(texto: str, nombre: str) -> int | None:
+    """La línea de `nombre:` como hijo directo de `services:`.
+
+    Hasta el 2026-12-27 se devolvía la primera clave con ese nombre en todo el archivo: con
+    `depends_on: {backend: {condition: …}}` escrito antes, el hallazgo salía en esa línea y
+    el marcador puesto sobre el servicio no suprimía nada."""
+    clave = re.compile(rf"[\"']?{re.escape(nombre)}[\"']?[ \t]*:")
+    base = hijos = None  # la sangría de `services:` y la de sus hijos
+    for n, linea in enumerate(texto.splitlines(), start=1):
+        cuerpo = linea.lstrip(" \t")
+        if not cuerpo or cuerpo.startswith("#"):
+            continue
+        sangria = len(linea) - len(cuerpo)
+        if base is None:
+            base = sangria if re.match(r"[\"']?services[\"']?[ \t]*:", cuerpo) else None
+            continue
+        if sangria <= base:
+            break
+        hijos = sangria if hijos is None else hijos
+        if sangria == hijos and clave.match(cuerpo):
+            return n
+    return _primera_mencion(texto, nombre)
 
 
 def _servicio(
     repo: Repo, r: Resultado, j: Juicio, ruta: str, s: Servicio, frente: str | None
 ) -> None:
-    linea = _linea_del_servicio(repo.texto(ruta) or "", s.nombre)
+    texto = repo.texto(ruta) or ""
+    linea = _linea_del_servicio(texto, s.nombre)
     if s.limpio or _suprimida(repo, r, ruta, linea, SEG_1):
+        return
+    # El marcador puesto donde el juez señalaba antes del 2026-12-27 sigue valiendo: quitarlo
+    # pondría rojo a quien hoy está verde (docs/VERSIONADO.md).
+    primera = _primera_mencion(texto, s.nombre)
+    if primera != linea and _suprimida(repo, r, ruta, primera, SEG_1):
         return
     if s.faltan or s.deshace:
         partes = [f"le falta {', '.join(s.faltan)}"] if s.faltan else []
@@ -245,6 +275,18 @@ def _servicio(
             ruta, f"{mensaje} ({j.contexto})", MANIFESTACION_ENDURECER, linea, ARREGLO_ENDURECER
         )
         _seg1(r, j, aviso)
+    if s.recupera_todo:
+        # Con cualquier fecha sólo AVISA: hasta el 2026-12-27 salía verde, y ampliar lo que
+        # bloquea es una mayor nueva (docs/VERSIONADO.md).
+        r.avisa(
+            SEG_1,
+            ruta,
+            f"el servicio `{s.nombre}` lleva `cap_add: [ALL]`, que anula `cap_drop: [ALL]`",
+            "el contenedor arranca con todas las capacidades, como si no se hubiera quitado "
+            "ninguna (medido con `CapEff` en Docker, 2026-12-27)",
+            linea,
+            "quitar `ALL` de `cap_add` y dejar sólo la capacidad que el servicio necesite",
+        )
     al_frente = [e for e in s.expuestos if e in s.de_la_app] if frente else []
     resto = [e for e in s.expuestos if e not in al_frente]
     if resto:
@@ -353,7 +395,9 @@ MANIFESTACION_LOCK = (
 ARREGLO_LOCK = (
     "`sh backend/renovar-lock.sh` (pieza sellada de la semilla desde el 2026-11-29; necesita "
     "Docker; en una aplicación sembrada antes la trae `sembrar.py --actualizar`) y versionar "
-    "los `.lock` junto al cambio de `requirements*.txt`. A mano no: el hash sale de PyPI"
+    "los `.lock` junto al cambio de `requirements*.txt`. A mano no: el hash sale de PyPI. Si de "
+    "verdad no se puede, `# coipo-jueces:ignorar(SEG-3) <motivo>` en la línea del requisito del "
+    "lock o, si falta el lock o un paquete, en la primera línea de los requirements: se cuenta"
 )
 MANIFESTACION_SUELTOS = (
     "`pip install --require-hashes` rechaza el lock entero y la imagen no se construye; y si "
@@ -369,10 +413,16 @@ MANIFESTACION_FALTAN = (
 def _lock(repo: Repo, r: Resultado, j: Juicio) -> None:
     fuente = next((f for f in FUENTES_DEL_LOCK if repo.existe(f)), None)
     if fuente is None:
-        r.no_corresponde("SEG-3: no hay `backend/requirements.txt`: nada de Python que fijar")
+        r.no_corresponde(
+            "SEG-3: no hay `backend/requirements.txt` ni `backend/requirements-base.txt`: nada "
+            "de Python que fijar"
+        )
         return
     texto = repo.texto(LOCK)
     if texto is None:
+        # Un archivo que no está no admite marcador: va en la primera línea de la fuente.
+        if _suprimida(repo, r, fuente, 1, SEG_3):
+            return
         mensaje = f"no hay `{LOCK}`: se instalan los rangos de `{fuente}`"
         _seg3(
             r, j, Aviso(LOCK, f"{mensaje} ({j.contexto})", MANIFESTACION_LOCK, None, ARREGLO_LOCK)
@@ -380,8 +430,10 @@ def _lock(repo: Repo, r: Resultado, j: Juicio) -> None:
         r.comprobo(f"SEG-3: buscado `{LOCK}`")
         return
     lock = leer_lock(texto)
-    if lock.sueltos:
-        sueltos = [f"{f.clave} ({f.que})" for f in lock.sueltos]
+    # Hasta el 2026-12-27 SEG-3 era la única de las cuatro que no leía su marcador.
+    faltas = [f for f in lock.sueltos if not _suprimida(repo, r, LOCK, f.linea, SEG_3)]
+    if faltas:
+        sueltos = [f"{f.clave} ({f.que})" for f in faltas]
         mensaje = f"{len(sueltos)} requisito(s) sin fijar o sin hash: {_muestra(sueltos)}"
         _seg3(
             r,
@@ -390,7 +442,7 @@ def _lock(repo: Repo, r: Resultado, j: Juicio) -> None:
                 LOCK,
                 f"{mensaje} ({j.contexto})",
                 MANIFESTACION_SUELTOS,
-                lock.sueltos[0].linea,
+                faltas[0].linea,
                 ARREGLO_LOCK,
             ),
         )
@@ -399,7 +451,7 @@ def _lock(repo: Repo, r: Resultado, j: Juicio) -> None:
         f"SEG-3: `{p}` lo incluye un `-r` y no se pudo leer" for p in pedido.ilegibles
     ]
     faltan = sorted(pedido.nombres - lock.paquetes)
-    if faltan:
+    if faltan and not _suprimida(repo, r, fuente, 1, SEG_3):
         mensaje = f"`{fuente}` pide {_muestra(faltan)} y `{LOCK}` no lo trae"
         _seg3(
             r, j, Aviso(LOCK, f"{mensaje} ({j.contexto})", MANIFESTACION_FALTAN, None, ARREGLO_LOCK)
@@ -460,6 +512,7 @@ def comprobar(repo: Repo, r: Resultado) -> None:
         return
     marcador, adopcion = alcance
     siembra = leer_siembra(marcador, VIGENCIA, CAPA)
+    r.no_evaluado += siembra.nota_ilegible(MARCADOR)
     if siembra.vigente and not siembra.adopta:
         r.supresiones.append(
             f"{MARCADOR} declara no adoptar `{CAPA}` — {adopcion.cita(MARCADOR)}: SEG-1..4 "

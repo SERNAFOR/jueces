@@ -310,5 +310,87 @@ class PruebaDelPropioJuez(unittest.TestCase):
             repo.cierra()
 
 
+class PruebaAuditoria20261227(CasoConRepo):
+    """Falsos rojos y falsos verdes de la auditoría del 2026-12-27."""
+
+    MODULO = j01
+
+    def _con(self, compose: str, dockerignore: str = ".env\n") -> None:
+        self.repo.escribe("docker-compose.yml", compose)
+        self.repo.escribe(".dockerignore", dockerignore)
+
+    def _servicio(self, imagen: str) -> str:
+        return COMPOSE_BUENO + f"\n  otro:\n    image: {imagen}\n    restart: always\n"
+
+    def test_lo_que_empieza_como_un_motor_y_no_lo_es_no_bloquea(self):
+        for imagen in ("postgrest/postgrest:v12", "mongo-express:1", "oraclelinux:9"):
+            with self.subTest(imagen=imagen):
+                self._con(self._servicio(imagen))
+                self.assertSinRegla("DK-3")
+
+    def test_un_motor_con_registro_delante_avisa(self):
+        for imagen in (
+            "postgis/postgis:17-3.5",
+            "docker.io/library/postgres:17",
+            "mcr.microsoft.com/mssql/server:2022-latest",
+        ):
+            with self.subTest(imagen=imagen):
+                self._con(self._servicio(imagen))
+                self.assertRegla("DK-3", "AVISA", "motor de base de datos")
+                self.assertSinBloqueos()
+
+    def test_las_formas_de_siempre_siguen_bloqueando(self):
+        for imagen in ("postgres:17", "mysql/mysql-server:8", "mongo"):
+            with self.subTest(imagen=imagen):
+                self._con(self._servicio(imagen))
+                self.assertRegla("DK-3", "BLOQUEA", "motor de base de datos")
+
+    def test_dockerignore_sin_env_y_contextos_acotados_avisa(self):
+        """Tener el archivo no puede costar más que no tenerlo."""
+        compose = COMPOSE_BUENO.replace("context: .\n", "context: ./backend\n")
+        self._con(compose, ".git\n")
+        r = self.repo.juzga()
+        self.assertSinBloqueos(r)
+        self.assertRegla("DK-4", "AVISA", "no excluye `.env`", r)
+
+    def test_dockerignore_sin_env_y_contexto_que_no_se_sabe_bloquea(self):
+        for contexto in ("..", "${RAIZ}", "./backend/.."):
+            with self.subTest(contexto=contexto):
+                compose = COMPOSE_BUENO.replace("context: .\n", f"context: {contexto}\n")
+                self._con(compose, ".git\n")
+                self.assertRegla("DK-4", "BLOQUEA", "no excluye `.env`")
+
+    def test_build_con_image_tambien_necesita_healthcheck(self):
+        self._con(
+            COMPOSE_BUENO.replace(
+                '    healthcheck:\n      test: ["CMD", "true"]\n', "    image: conaf/app\n"
+            )
+        )
+        self.assertRegla("G8-7", "AVISA", "`app` no tiene healthcheck")
+
+    def test_deploy_sin_limite_de_memoria_avisa(self):
+        self._con(COMPOSE_BUENO.replace("    mem_limit: 128m\n", "    deploy: {replicas: 1}\n"))
+        self.assertRegla("OPS-1", "AVISA", "`app`")
+
+    def test_deploy_con_limite_de_memoria_no_avisa(self):
+        self._con(
+            COMPOSE_BUENO.replace(
+                "    mem_limit: 128m\n", "    deploy: {resources: {limits: {memory: 128m}}}\n"
+            )
+        )
+        self.assertSinRegla("OPS-1")
+
+    def test_proxy_pass_en_una_sola_linea_avisa(self):
+        self._con(COMPOSE_BUENO)
+        self.repo.escribe(
+            "nginx.conf",
+            "# location /x/ { proxy_pass http://viejo:1; }\n\n"
+            "location /api/ { proxy_pass http://backend:8000; }\n",
+        )
+        r = self.repo.juzga()
+        self.assertEqual(3, self.assertRegla("NG-1", "AVISA", "`backend`", r).linea)
+        self.assertEqual(1, len([h for h in r.hallazgos if h.regla == "NG-1"]))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

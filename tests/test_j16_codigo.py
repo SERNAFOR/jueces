@@ -190,6 +190,29 @@ class PruebaTypeScript(Base):
         self.repo.escribe("frontend/tsconfig.app.json", TSCONFIG)
         self.assertEqual([], self.repo.juzga().hallazgos)
 
+    def test_strict_solo_en_un_comentario_avisa_y_no_bloquea(self):
+        """Verde hasta el 2026-12-27: por eso AVISA (docs/VERSIONADO.md)."""
+        self.repo.escribe(".semilla", NUEVA)
+        self.frontend_sano()
+        self.repo.escribe(
+            "frontend/tsconfig.json",
+            '{ "compilerOptions": {\n  // "strict": true\n  "strict": false } }\n',
+        )
+        r = self.repo.juzga()
+        self.assertRegla("COD-2", "AVISA", "sólo está en un comentario", r)
+        self.assertSinBloqueos(r)
+
+    def test_un_comodin_de_rutas_no_es_un_comentario(self):
+        """`"@/*"` y `"src/**/*.ts"` abren y cierran un `/* */` que no existe."""
+        self.repo.escribe(".semilla", NUEVA)
+        self.frontend_sano()
+        self.repo.escribe(
+            "frontend/tsconfig.json",
+            '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] }, "strict": true },\n'
+            '  "include": ["src/**/*.ts"] }\n',
+        )
+        self.assertEqual([], self.repo.juzga().hallazgos)
+
     def test_backend_solo_no_es_hallazgo_de_frontend(self):
         self.repo.escribe(".semilla", NUEVA).escribe("backend/app/main.py", "x = 1\n")
         r = self.repo.juzga()
@@ -259,6 +282,43 @@ class PruebaCapas(Base):
             "import { useState } from 'react'\nexport const u = useState\n",
         )
         self.assertEqual([], self.repo.juzga().hallazgos)
+
+    def test_reexportar_o_llegar_por_globalthis_avisa_y_no_bloquea(self):
+        """Verde hasta el 2026-12-27: por eso AVISA (docs/VERSIONADO.md)."""
+        casos = {
+            "reexporta `../adaptadores/http`": "export { pedir } from '../adaptadores/http'\n",
+            "reexporta `react`": "export * from 'react'\n",
+            "reexporta `../vistas/x`": "export type {\n  X,\n} from '../vistas/x'\n",
+            "usa `globalThis.fetch(`": "export const c = () => globalThis.fetch('/api')\n",
+        }
+        self.repo.escribe(".semilla", NUEVA)
+        self.frontend_sano()
+        for fragmento, codigo in casos.items():
+            with self.subTest(codigo=codigo):
+                self.repo.escribe("frontend/src/dominio/b.ts", codigo)
+                r = self.repo.juzga()
+                self.assertRegla("COD-3", "AVISA", fragmento, r)
+                self.assertSinBloqueos(r)
+
+    def test_un_import_tras_un_export_sin_punto_y_coma_es_un_solo_hallazgo(self):
+        self.repo.escribe(".semilla", NUEVA)
+        self.frontend_sano()
+        self.repo.escribe(
+            "frontend/src/dominio/b.ts",
+            "export const a = { b: 1 }\nimport { x } from '../adaptadores/http'\n"
+            "export { y } from './predio'\n",
+        )
+        r = self.repo.juzga()
+        self.assertEqual(1, len(r.hallazgos), [h.mensaje for h in r.hallazgos])
+        self.assertBloquea("importa `../adaptadores/http`", r)
+
+    def test_un_mjs_del_dominio_avisa_y_no_bloquea(self):
+        self.repo.escribe(".semilla", NUEVA)
+        self.frontend_sano()
+        self.repo.escribe("frontend/src/dominio/b.mjs", "import React from 'react'\n")
+        r = self.repo.juzga()
+        self.assertRegla("COD-3", "AVISA", "importa `react`", r)
+        self.assertSinBloqueos(r)
 
     def test_sin_dominio_bloquea_en_lo_nuevo(self):
         (
@@ -472,6 +532,17 @@ class PruebaCasosProbados(Base):
             ["frontend/src/aplicacion/enviar.ts"],
             [h.archivo for h in r.hallazgos if h.regla == "COD-4"],
         )
+
+    def test_un_caso_con_guion_en_el_nombre_tambien_cuenta(self):
+        """`rechazar-tramite.ts` no casaba y COD-4 decía «no hay casos de uso» (2026-12-27)."""
+        caso = "frontend/src/aplicacion/rechazar-tramite.ts"
+        self.repo.escribe(".semilla", NUEVA).escribe(caso, "export const r = 1\n")
+        self.assertRegla("COD-4", "AVISA", "`rechazar-tramite`")
+        self.repo.escribe(
+            "frontend/src/aplicacion/rechazar-tramite.test.ts",
+            "import { r } from './rechazar-tramite'\n",
+        )
+        self.assertSinRegla("COD-4")
 
     def test_un_auxiliar_privado_no_es_un_caso_de_uso(self):
         """Falso positivo de la calibración: `casos/_operacion.py` en una app real."""

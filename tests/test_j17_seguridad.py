@@ -153,6 +153,13 @@ class PruebaAlcance(Base):
         self.assertSinBloqueos(r)
         self.assertRegla("SEG-2", "AVISA", "sin `fabrica:`", r)
 
+    def test_una_fabrica_mal_escrita_se_dice(self):
+        self.sano("fabrica: 30/11/2026\nadopta: semilla, interfaz\n")
+        self.con_env("APP_ENV=development")
+        r = self.repo.juzga()
+        self.assertRegla("SEG-2", "AVISA", "«fabrica: 30/11/2026»", r)
+        self.assertTrue([n for n in r.no_evaluado if "30/11/2026" in n], r.no_evaluado)
+
     def test_no_adoptar_semilla_con_fecha_vigente_avisa_y_se_cuenta(self):
         self.sano(SOLO_INTERFAZ)
         self.con_env("APP_ENV=development")
@@ -216,6 +223,18 @@ class PruebaSeg1(Base):
                 self.compose(self.ENDURECIDO + anula)
                 self.assertRegla("SEG-1", "BLOQUEA", "lo anula")
 
+    def test_cap_add_all_devuelve_las_capacidades_y_avisa(self):
+        for valor, avisa in (("[ALL]", True), ("\n      - all", True), ("[CHOWN]", False)):
+            with self.subTest(cap_add=valor):
+                self.sano()
+                self.compose(self.ENDURECIDO + f"    cap_add: {valor}\n")
+                r = self.repo.juzga()
+                self.assertSinBloqueos(r)
+                if avisa:
+                    self.assertRegla("SEG-1", "AVISA", "`cap_add: [ALL]`", r)
+                else:
+                    self.assertSinRegla("SEG-1", r)
+
     def test_publicar_fuera_de_127_bloquea(self):
         for puerto in ('"${APP_PORT:?x}:8000"', '"8000"', '"0.0.0.0:8080:8000"', "8000"):
             with self.subTest(puerto=puerto):
@@ -245,6 +264,37 @@ class PruebaSeg1(Base):
             "services:\n  # coipo-jueces:ignorar(SEG-1) imagen de terceros que escribe en su raíz\n"
             "  minio:\n    image: minio/minio\n",
         )
+        r = self.repo.juzga()
+        self.assertSinRegla("SEG-1", r)
+        self.assertEqual(1, len(r.supresiones), r.supresiones)
+
+    DEPENDE = (
+        "services:\n  app:\n    image: x\n" + ENDURECIDO + "    depends_on:\n"
+        "      backend:\n        condition: service_healthy\n"
+    )
+    MARCADOR = "# coipo-jueces:ignorar(SEG-1) imagen de terceros que escribe en su raíz\n"
+
+    def test_un_depends_on_con_el_mismo_nombre_no_es_el_servicio(self):
+        """El hallazgo salía en la línea del `depends_on` y el marcador puesto sobre el
+        servicio, donde REGLAS.md lo pide, no suprimía nada (2026-12-27)."""
+        self.sano()
+        self.repo.escribe("docker-compose.yml", self.DEPENDE + "  backend:\n    image: y\n")
+        self.assertEqual(12, self.assertRegla("SEG-1", "BLOQUEA", "`backend`").linea)
+        self.repo.escribe(
+            "docker-compose.yml",
+            self.DEPENDE + "  " + self.MARCADOR + '  "backend":\n    image: y\n',
+        )
+        r = self.repo.juzga()
+        self.assertSinRegla("SEG-1", r)
+        self.assertEqual(1, len(r.supresiones), r.supresiones)
+
+    def test_el_marcador_donde_senalaba_antes_sigue_valiendo(self):
+        """Quien siguió la línea que daba el juez hasta el 2026-12-27 no se pone rojo."""
+        self.sano()
+        compose = self.DEPENDE.replace(
+            "      backend:", "      " + self.MARCADOR + "      backend:"
+        )
+        self.repo.escribe("docker-compose.yml", compose + "  backend:\n    image: y\n")
         r = self.repo.juzga()
         self.assertSinRegla("SEG-1", r)
         self.assertEqual(1, len(r.supresiones), r.supresiones)
@@ -451,6 +501,41 @@ class PruebaSeg3(Base):
         )
         self.assertSinRegla("SEG-3")
 
+    def test_se_suprime_en_la_linea_del_lock_y_se_cuenta(self):
+        """SEG-3 era la única de las cuatro que no leía su marcador (2026-12-27)."""
+        self.sano()
+        marca = "# coipo-jueces:ignorar(SEG-3) paquete interno sin hash publicado\n"
+        self.repo.escribe("backend/requirements.lock", LOCK_SANO + marca + "idna==3.20\n")
+        r = self.repo.juzga()
+        self.assertSinRegla("SEG-3", r)
+        self.assertEqual(1, len(r.supresiones), r.supresiones)
+        self.repo.escribe(
+            "backend/requirements.lock", LOCK_SANO + marca + "idna==3.20\notro==1\n# x\nmas==2\n"
+        )
+        h = self.assertRegla("SEG-3", "BLOQUEA", "`mas (")
+        self.assertNotIn("idna", h.mensaje)
+
+    def test_sin_lock_se_suprime_en_la_primera_linea_de_la_fuente(self):
+        self.sano()
+        marca = "# coipo-jueces:ignorar(SEG-3) la imagen no instala nada de PyPI\n"
+        self.repo.escribe("backend/requirements.txt", marca + REQUIREMENTS + "httpx\n")
+        for caso in ("falta un paquete", "falta el lock"):
+            with self.subTest(caso=caso):
+                r = self.repo.juzga()
+                self.assertSinRegla("SEG-3", r)
+                self.assertEqual(1, len(r.supresiones), r.supresiones)
+                (self.repo.dir / "backend/requirements.lock").unlink(missing_ok=True)
+
+    def test_un_requisito_por_url_no_es_el_paquete_git(self):
+        self.sano()
+        url = "git+https://usuario:clave@ejemplo.invalid/x.git"
+        self.repo.escribe("backend/requirements.txt", REQUIREMENTS + url + "\n")
+        h = self.assertRegla("SEG-3", "BLOQUEA", "un requisito por URL")
+        self.assertNotIn("`git`", h.mensaje)
+        self.assertNotIn("clave", h.mensaje)
+        self.repo.escribe("backend/requirements.txt", REQUIREMENTS + url + "#egg=Mi_Paquete\n")
+        self.assertRegla("SEG-3", "BLOQUEA", "`mi-paquete`")
+
     def test_un_menos_r_ilegible_se_dice(self):
         self.sano()
         self.repo.escribe("backend/requirements.txt", REQUIREMENTS + "-r no-existe.txt\n")
@@ -503,6 +588,10 @@ class PruebaSeg4(Base):
             "client_max_body_size 20m;",
         )
         self.assertSinRegla("SEG-4")
+        self.con_origenes("client_max_body_size 20M;")  # nginx lee igual la mayúscula
+        self.assertSinRegla("SEG-4")
+        self.con_origenes("client_max_body_size 26M;")
+        self.assertRegla("SEG-4", "BLOQUEA", "`client_max_body_size 26M`")
 
     def test_terreno_y_subida_fuera_de_su_forma_bloquean(self):
         malas = {

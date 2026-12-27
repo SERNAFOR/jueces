@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ayuda import CasoConRepo  # noqa: E402
+from ayuda import CasoConRepo, borrar_arbol  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "jueces"))
@@ -75,6 +75,14 @@ class PruebaJ16(CasoConRepo):
         self._grande("maqueta/js/app.js")
         self.assertBloquea("pasa el techo de 1000")
 
+    def test_con_maqueta_su_dominio_no_se_juzga(self):
+        """COD-3 no recibía lo excluido y BLOQUEABA la maqueta (2026-12-27)."""
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.repo.escribe("maqueta/src/dominio/x.js", "export const x = () => fetch('/a')\n")
+        self.assertSinRegla("COD-3")
+        self.repo.escribe(".semilla", SIN_MAQUETA)
+        self.assertRegla("COD-3", "BLOQUEA", "usa `fetch")
+
     def test_con_maqueta_el_codigo_propio_si_se_mide(self):
         self.repo.escribe(".semilla", CON_MAQUETA)
         self._grande("frontend/src/vistas/Gigante.ts")
@@ -107,6 +115,31 @@ class PruebaAjeno(CasoConRepo):
         self.repo.escribe(".semilla", SIN_MAQUETA)
         self._grande("vendor_visor/visor.js")
         self.assertBloquea("pasa el techo de 1000")
+
+    def test_ajeno_tampoco_se_juzga_en_cod3(self):
+        self.repo.escribe(".semilla", SIN_MAQUETA + "ajeno: libs/visor/\n")
+        self.repo.escribe("libs/visor/dominio/x.js", "export const x = () => fetch('/a')\n")
+        r = self.repo.juzga()
+        self.assertSinRegla("COD-3", r)
+        self.assertIn("COD-3", r.supresiones[0])
+
+    def test_ajeno_con_punto_barra_o_comodin_excluye_de_verdad(self):
+        self._grande("libs/visor/x.js")
+        for escrita in ("./libs/visor", "/libs/visor/", "libs/visor/**"):
+            with self.subTest(escrita=escrita):
+                self.repo.escribe(".semilla", SIN_MAQUETA + f"ajeno: {escrita}\n")
+                self.assertSinRegla("COD-1")
+
+    def test_ajeno_que_no_casa_con_nada_se_dice(self):
+        self.repo.escribe(".semilla", SIN_MAQUETA + "ajeno: no_existe/\n")
+        r = self.repo.juzga()
+        self.assertTrue([n for n in r.no_evaluado if "no excluye nada" in n], r.no_evaluado)
+
+    def test_ajeno_sobre_el_frontend_no_esconde_su_tsconfig(self):
+        self.repo.escribe(".semilla", SIN_MAQUETA + "ajeno: ./frontend/\n")
+        self.repo.escribe("frontend/package.json", "{}\n")
+        self.repo.escribe("frontend/tsconfig.json", '{"compilerOptions": {"strict": true}}\n')
+        self.assertSinRegla("COD-2")
 
     def test_ajeno_no_tapa_lo_de_al_lado(self):
         self.repo.escribe(".semilla", SIN_MAQUETA + "ajeno: vendor_visor/\n")
@@ -159,6 +192,14 @@ class PruebaMaq1(CasoConRepo):
         self.repo.escribe("maqueta/PROCEDENCIA.md", _procedencia())
         self.repo.escribe("frontend/src/maqueta/css/styles.css", "/* otra */\n")
         self.assertFalse([h for h in self.repo.juzga().bloqueantes if h.regla == "MAQ-1"])
+
+    def test_una_ruta_que_no_se_puede_leer_se_anota_y_no_revienta(self):
+        """Un directorio donde la procedencia nombra un archivo tumbaba el juez (2026-12-27)."""
+        self.repo.escribe("maqueta/PROCEDENCIA.md", _procedencia())
+        self.repo.escribe("frontend/src/maqueta/css/styles.css/otro.css", CSS)
+        r = self.repo.juzga()
+        self.assertSinRegla("MAQ-1", r)
+        self.assertTrue([n for n in r.no_evaluado if n.startswith("MAQ-1")], r.no_evaluado)
 
     def test_procedencia_sin_ninguna_fila_se_anota_como_no_evaluado(self):
         """`PROCEDENCIA.md` está, pero no lista ningún sha256: no hay contra qué comparar la
@@ -213,6 +254,31 @@ class PruebaMaq2(CasoConRepo):
     def test_sin_maqueta_no_se_juzga(self):
         self.repo.escribe(".semilla", SIN_MAQUETA)
         self.assertEqual([], self._maq2())
+
+    def test_sin_procedencia_se_juzga_igual(self):
+        """Faltar `PROCEDENCIA.md` da MAQ-1, y hasta el 2026-12-27 callaba MAQ-2."""
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        (self.repo.dir / "maqueta/PROCEDENCIA.md").unlink()
+        r = self.repo.juzga()
+        self.assertRegla("MAQ-1", "AVISA", "falta su procedencia", r)
+        self.assertRegla("MAQ-2", "AVISA", resultado=r)
+
+    def test_la_tabla_de_un_patron_de_la_fabrica_no_es_negocio(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.repo.escribe("db/0001_movil.sql", "CREATE TABLE movil_codigo (id int);\n")
+        self.repo.escribe("db/0002_movil_sesion.sql", "CREATE TABLE movil_sesion (id int);\n")
+        self.assertEqual(1, len(self._maq2()))
+        self.repo.escribe("db/0003_telefono_movil.sql", "CREATE TABLE telefono (id int);\n")
+        self.assertEqual([], self._maq2())
+
+    def test_con_el_indice_ilegible_no_se_afirma_que_no_hay_tablas(self):
+        self.repo.escribe(".semilla", CON_MAQUETA)
+        self.repo.escribe("db/0001_negocio.sql", "create table empresa (id int);\n")
+        borrar_arbol(self.repo.dir / ".git")
+        (self.repo.dir / ".git").write_text("gitdir: ./no-existe\n", encoding="utf-8")
+        r = self.repo.juzga()
+        self.assertSinRegla("MAQ-2", r)
+        self.assertTrue([n for n in r.no_evaluado if n.startswith("MAQ-2")], r.no_evaluado)
 
     def test_maq2_nunca_bloquea(self):
         self.repo.escribe(".semilla", CON_MAQUETA)

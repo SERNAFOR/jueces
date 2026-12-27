@@ -43,12 +43,18 @@ BASE = (
 
 ASIGNACION_ENV = re.compile(r"^\s*(?P<clave>[A-Z][A-Z0-9_]*)\s*=(?P<valor>.*)$")
 
+# Con `--platform=...` y con el registro de Docker Hub escrito, desde el 2026-12-27.
 FROM_IMAGEN = re.compile(
-    r"^\s*FROM\s+(?P<lenguaje>python|node):(?P<version>\d+(?:\.\d+)?)", re.MULTILINE
+    r"^\s*FROM\s+(?:--\S+\s+)*(?:docker\.io/)?(?:library/)?"
+    r"(?P<lenguaje>python|node):(?P<version>\d+(?:\.\d+)?)",
+    re.MULTILINE,
 )
 VERSION_CI = re.compile(
     r"^\s*(?P<lenguaje>python|node)-version:\s*[\"']?(?P<version>\d+(?:\.\d+)?)", re.MULTILINE
 )
+# La clave está, aunque `VERSION_CI` no lea su valor: una lista, una expresión de la
+# matriz o `node-version-file: .nvmrc`.
+CLAVE_DE_VERSION = re.compile(r"^\s*(?:-\s+)?(?:python|node)-version(?:-file)?:\s*\S", re.MULTILINE)
 
 # `VERSION_PYTHON: "3.14"` en el bloque `env:` de un workflow, y el
 # `${{ env.VERSION_PYTHON }}` que lo consume.
@@ -160,6 +166,20 @@ def comprobar_ejemplo(repo: Repo, r: Resultado) -> None:
                 linea=i + 1,
                 arreglo="escribir APP_PORT=8125 y nada más",
             )
+        elif not linea.startswith("APP_PORT=") or re.search(r"\s#", valor):
+            # AVISA y no BLOQUEA: hasta el 2026-12-27 salía verde, y ampliar lo que
+            # bloquea es una mayor nueva (`docs/VERSIONADO.md`).
+            r.avisa(
+                "G8-3",
+                ".env.example",
+                "el pipeline no lee bien esta línea de `APP_PORT`: lleva sangría, un espacio "
+                "antes del `=` o un comentario detrás del valor",
+                "lo extrae con `grep '^APP_PORT=' .env | cut -d= -f2`: con espacios delante "
+                "del `=` no encuentra nada, y con un comentario detrás lo mete en la URL del "
+                "smoke test",
+                linea=i + 1,
+                arreglo="escribir APP_PORT=8125 y nada más; el comentario, en su propia línea",
+            )
 
     if "DATABASE_URL" in declaradas:
         r.bloquea(
@@ -248,6 +268,14 @@ def comprobar_versiones(repo: Repo, r: Resultado) -> None:
             "versiones que contrastar (normal en un encuadre operativo)"
         )
         return
+    if not del_ci and _ci_fija_sin_leerse(repo):
+        # Decir «ningún workflow fija la versión» era falso (2026-12-27).
+        r.comprobo("algún workflow fija la versión de python o node")
+        r.no_evaluado.append(
+            "el CI fija la versión con una lista, una matriz o un archivo, que este juez no "
+            "lee: no se contrastó con la del Dockerfile"
+        )
+        return
     if not del_ci:
         r.avisa(
             "CI-1",
@@ -271,19 +299,34 @@ def _versiones_de_imagen(repo: Repo) -> dict[str, set[str]]:
     """lenguaje -> versiones de `FROM python:`/`FROM node:` de los Dockerfile."""
     de_imagen: dict[str, set[str]] = {}
     for ruta in repo.versionados():
-        if Path(ruta).name != "Dockerfile" and not ruta.endswith(".Dockerfile"):
+        # `Dockerfile.prod` también, como lo leen j01 y j11 (2026-12-27).
+        if not Path(ruta).name.startswith("Dockerfile") and not ruta.endswith(".Dockerfile"):
             continue
         for m in FROM_IMAGEN.finditer(repo.texto(ruta) or ""):
             de_imagen.setdefault(m.group("lenguaje"), set()).add(m.group("version"))
     return de_imagen
 
 
+def _workflows(repo: Repo) -> list[str]:
+    return [p for p in repo.versionados() if re.match(r"\.github/workflows/.*\.ya?ml$", p)]
+
+
+def _ci_fija_sin_leerse(repo: Repo) -> bool:
+    return any(CLAVE_DE_VERSION.search(repo.texto(p) or "") for p in _workflows(repo))
+
+
+def _misma_version(una: str, otra: str) -> bool:
+    """Por componentes, y sólo los que escriben las dos: `3.1` no es `3.13`, y `22.11` en
+    el CI es la misma `node:22` (hasta el 2026-12-27 avisaba)."""
+    a, b = una.split("."), otra.split(".")
+    n = min(len(a), len(b))
+    return a[:n] == b[:n]
+
+
 def _versiones_del_ci(repo: Repo) -> dict[str, set[tuple[str, str]]]:
     """lenguaje -> (versión, workflow) de cada `python-version`/`node-version`."""
     del_ci: dict[str, set[tuple[str, str]]] = {}
-    for ruta in repo.versionados():
-        if not re.match(r"\.github/workflows/.*\.ya?ml$", ruta):
-            continue
+    for ruta in _workflows(repo):
         for m in VERSION_CI.finditer(_resolver_env(repo.texto(ruta) or "")):
             del_ci.setdefault(m.group("lenguaje"), set()).add((m.group("version"), ruta))
     return del_ci
@@ -293,9 +336,7 @@ def _ci_frente_a_imagenes(
     r: Resultado, lenguaje: str, versiones: set[tuple[str, str]], imagenes: set[str]
 ) -> None:
     for version, ruta in sorted(versiones):
-        # `3.1` casaría con `3.13` por prefijo; se compara por componentes.
-        partes = version.split(".")
-        if any(i.split(".")[: len(partes)] == partes for i in imagenes):
+        if any(_misma_version(version, i) for i in imagenes):
             continue
         r.avisa(
             "CI-1",

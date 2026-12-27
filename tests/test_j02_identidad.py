@@ -259,5 +259,67 @@ class PruebaLadoHost(unittest.TestCase):
                 self.assertEqual(esperado, j02._lado_host(valor))
 
 
+class PruebaFormasDePublicar(CasoConRepo):
+    """Lo que `_lado_host` no leía y salía verde (2026-12-27): avisa, no bloquea."""
+
+    MODULO = j02
+
+    def _con(self, puertos: str, antes: str = "") -> None:
+        self.repo.escribe(
+            "docker-compose.yml",
+            f"services:\n  app:\n    build: .\n{antes}    ports:\n{puertos}",
+        )
+
+    def test_formas_que_no_se_leian_avisan(self):
+        casos = {
+            "      - target: 8000\n        published: 8113\n": "cablea el puerto 8113",
+            '      - target: 8000\n        published: "${OTRA}"\n': "no es `APP_PORT`",
+            '      - "8113:${PUERTO_INTERNO:-8000}"\n': "cablea el puerto 8113",
+            '      - "8113-8114:8000-8001"\n': "cablea el puerto 8113-8114",
+        }
+        for puertos, fragmento in casos.items():
+            with self.subTest(puertos=puertos):
+                self._con(puertos)
+                self.assertRegla("G8-2", "AVISA", fragmento)
+                self.assertSinBloqueos()
+
+    def test_las_mismas_formas_con_app_port_no_avisan(self):
+        for puertos in (
+            "      - target: 8000\n        published: ${APP_PORT:-8080}\n",
+            '      - "${APP_PORT:-8080}:${PUERTO_INTERNO:-8000}"\n',
+            '      - "8000"\n',
+        ):
+            with self.subTest(puertos=puertos):
+                self._con(puertos)
+                self.assertSinRegla("G8-2")
+
+    def test_el_numero_en_una_url_anterior_no_desvia_la_linea(self):
+        antes = "    environment:\n      URL: http://x:8113\n"
+        self._con('      # - "8113:8000"\n      - "8113:8000"\n', antes)
+        self.assertEqual(8, self.assertRegla("G8-2", "BLOQUEA", "8113").linea)
+        self._con(
+            "      # coipo-jueces:ignorar(G8-2) puerto fijo acordado con redes\n"
+            '      - "8113:8000"\n',
+            antes,
+        )
+        r = self.repo.juzga()
+        self.assertSinRegla("G8-2", r)
+        self.assertEqual(1, len(r.supresiones))
+
+    def test_otra_variable_tambien_se_puede_suprimir(self):
+        self._con(
+            "      # coipo-jueces:ignorar(G8-2) variable acordada con operaciones\n"
+            '      - "${OTRA}:8000"\n'
+        )
+        r = self.repo.juzga()
+        self.assertSinRegla("G8-2", r)
+        self.assertEqual(1, len(r.supresiones))
+
+    def test_ports_que_no_es_una_lista_no_revienta(self):
+        self.repo.escribe("docker-compose.yml", "services:\n  app:\n    ports: 8000\n")
+        r = self.repo.juzga()
+        self.assertTrue(any("no es una lista" in n for n in r.no_evaluado), r.no_evaluado)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

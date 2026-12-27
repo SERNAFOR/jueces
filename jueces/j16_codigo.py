@@ -156,6 +156,17 @@ PROHIBIDO_JS_CAPA = re.compile(
 PROHIBIDO_JS_USO = re.compile(
     r"(?<![\w$.])(fetch\s*\(|window\.|document\.|localStorage\b|sessionStorage\b|process\.env\b)"
 )
+# Lo que hasta el 2026-12-27 no veía nadie: reexportar (`export … from`) trae la capa de
+# afuera igual que importarla, y `globalThis.fetch(` es la red. Sólo AVISA, con cualquier
+# fecha: bloquearlo pondría rojo a quien hoy está verde, y eso es una mayor nueva
+# (docs/VERSIONADO.md).
+REEXPORTA_JS = re.compile(
+    r"""\bexport\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*['"]([^'"]+)['"]"""
+)
+USO_POR_GLOBALTHIS = re.compile(
+    r"(?<![\w$.])(globalThis\s*\.\s*"
+    r"(?:fetch\s*\(|(?:window|document|localStorage|sessionStorage)\b|process\.env\b))"
+)
 IMPORT_PY = re.compile(
     r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import|import[ \t]+([\w.]+))", re.MULTILINE
 )
@@ -220,6 +231,16 @@ def _sin_comentarios_js(texto: str) -> str:
     """Quita `/* */` y `//` conservando los saltos de línea (para el número)."""
     texto = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), texto, flags=re.DOTALL)
     return re.sub(r"(^|[^:\\])//[^\n]*", r"\1", texto)
+
+
+def _sin_comentarios_json(texto: str) -> str:
+    """Como la anterior, respetando las cadenas: en un `tsconfig`, `"@/*"` no abre nada."""
+    return re.sub(
+        r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/',
+        lambda m: m.group(1) or " ",
+        texto,
+        flags=re.DOTALL,
+    )
 
 
 def _linea_de(texto: str, posicion: int) -> int:
@@ -306,7 +327,8 @@ def _typescript(
         if p.startswith("frontend/src/") and PurePosixPath(p).suffix.lower() in (".ts", ".tsx")
     ]
     _sin_typescript(r, nuevo, contexto, js)
-    _sin_estricto(repo, r, nuevo, contexto, versionados)
+    # Con el índice entero: un `tsconfig` bajo una ruta `ajeno:` sigue siendo la configuración.
+    _sin_estricto(repo, r, nuevo, contexto, repo.versionados())
     r.comprobo(f"COD-2: {len(ts)} archivo(s) TypeScript y {len(js)} JavaScript en `frontend/src/`")
 
 
@@ -334,20 +356,35 @@ def _sin_typescript(r: Resultado, nuevo: bool, contexto: str, js: list[str]) -> 
             r.avisa(COD_2, **datos)
 
 
+ESTRICTO = re.compile(r'"strict"\s*:\s*true')
+MANIFESTACION_ESTRICTO = (
+    "TypeScript sin `strict` deja pasar `null` y `any` implícitos: compila "
+    "verde y falla igual que JavaScript en la pantalla de la persona"
+)
+ARREGLO_ESTRICTO = 'un `frontend/tsconfig.json` con `"strict": true`, como el de la semilla'
+
+
 def _sin_estricto(
     repo: Repo, r: Resultado, nuevo: bool, contexto: str, versionados: list[str]
 ) -> None:
     configuraciones = [p for p in versionados if re.fullmatch(r"frontend/tsconfig[\w.-]*\.json", p)]
-    estricto = any(re.search(r'"strict"\s*:\s*true', repo.texto(p) or "") for p in configuraciones)
+    textos = [repo.texto(p) or "" for p in configuraciones]
+    estricto = any(ESTRICTO.search(t) for t in textos)
+    if estricto and not any(ESTRICTO.search(_sin_comentarios_json(t)) for t in textos):
+        # Hasta el 2026-12-27 salía verde: AVISA y no bloquea, por docs/VERSIONADO.md.
+        r.avisa(
+            COD_2,
+            configuraciones[0],
+            '`"strict": true` sólo está en un comentario: TypeScript no corre en estricto',
+            MANIFESTACION_ESTRICTO,
+            arreglo=ARREGLO_ESTRICTO,
+        )
     if not estricto:
         datos = dict(
             archivo=configuraciones[0] if configuraciones else "frontend/tsconfig.json",
             mensaje=(f'no hay `frontend/tsconfig*.json` con `"strict": true` ({contexto})'),
-            manifestacion=(
-                "TypeScript sin `strict` deja pasar `null` y `any` implícitos: compila "
-                "verde y falla igual que JavaScript en la pantalla de la persona"
-            ),
-            arreglo='un `frontend/tsconfig.json` con `"strict": true`, como el de la semilla',
+            manifestacion=MANIFESTACION_ESTRICTO,
+            arreglo=ARREGLO_ESTRICTO,
         )
         if nuevo:
             r.bloquea(COD_2, **datos)
@@ -393,7 +430,12 @@ def _capas_frontend(repo: Repo, r: Resultado, nuevo: bool, contexto: str) -> Non
         return
 
     for ruta in dominio:
-        _anotar_capas(repo, r, nuevo, ruta, _motivos_js(repo.texto(ruta) or ""))
+        _juzgar_js(repo, r, nuevo, ruta)
+    # `.mjs` y `.cjs`: en un servicio hermano ya se miraban (EXT_JS) y aquí no. AVISA, como
+    # todo lo que se empezó a ver el 2026-12-27.
+    for ruta in repo.versionados():
+        if ruta.startswith("frontend/src/dominio/") and ruta.lower().endswith((".mjs", ".cjs")):
+            _juzgar_js(repo, r, False, ruta)
     r.comprobo(
         f"COD-3: {len(dominio)} archivo(s) de `frontend/src/dominio/` sin interfaz, red ni navegador"
     )
@@ -409,6 +451,25 @@ def _motivos_js(crudo: str) -> list[tuple[int, str]]:
     for m in PROHIBIDO_JS_USO.finditer(texto):
         motivos.append((_linea_de(texto, m.start()), f"usa `{m.group(1).strip()}`"))
     return motivos
+
+
+def _motivos_js_solo_aviso(crudo: str) -> list[tuple[int, str]]:
+    texto = _sin_comentarios_js(crudo)
+    motivos = [
+        (_linea_de(texto, m.start()), f"reexporta `{m.group(1)}`")
+        for m in REEXPORTA_JS.finditer(texto)
+        if PROHIBIDO_JS_MODULO.search(m.group(1)) or PROHIBIDO_JS_CAPA.search(m.group(1))
+    ]
+    return motivos + [
+        (_linea_de(texto, m.start()), f"usa `{m.group(1).strip()}`")
+        for m in USO_POR_GLOBALTHIS.finditer(texto)
+    ]
+
+
+def _juzgar_js(repo: Repo, r: Resultado, nuevo: bool, ruta: str) -> None:
+    texto = repo.texto(ruta) or ""
+    _anotar_capas(repo, r, nuevo, ruta, _motivos_js(texto))
+    _anotar_capas(repo, r, False, ruta, _motivos_js_solo_aviso(texto))
 
 
 def _importa_py_prohibido(modulo: str, nivel: int) -> bool:
@@ -483,14 +544,19 @@ def _dominios_hermanos(versionados: list[str]) -> dict[str, list[str]]:
     return hermanos
 
 
-def _capas_hermanos(repo: Repo, r: Resultado, nuevo: bool) -> None:
+def _capas_hermanos(repo: Repo, r: Resultado, nuevo: bool, excluidos: tuple[str, ...] = ()) -> None:
     """COD-3 en un servicio hermano: el colector, un worker, lo que tenga `dominio/`.
 
     Hasta el 2026-10-25 este juez sólo miraba `backend/app/dominio/` y
     `frontend/src/dominio/`: un `import httpx` y un `import os` metidos en
     `collector/colector/dominio/` de una aplicación de prueba dejaban el gate en
-    cero hallazgos. El dominio de un colector es tan dominio como el del backend."""
-    hermanos = _dominios_hermanos(repo.versionados())
+    cero hallazgos. El dominio de un colector es tan dominio como el del backend.
+
+    `excluidos`: la maqueta validada y lo `ajeno:`. Hasta el 2026-12-27 no llegaban aquí, y
+    un `maqueta/src/dominio/` BLOQUEABA por un código que nadie puede editar."""
+    hermanos = _dominios_hermanos(
+        [v for v in repo.versionados() if not (excluidos and v.startswith(excluidos))]
+    )
     if not hermanos:
         # N/A y no una comprobación (hasta el 2026-11-21 contaba como hecha).
         r.no_corresponde(
@@ -499,9 +565,10 @@ def _capas_hermanos(repo: Repo, r: Resultado, nuevo: bool) -> None:
         return
     for raiz, rutas in sorted(hermanos.items()):
         for ruta in rutas:
-            texto = repo.texto(ruta) or ""
-            es_py = PurePosixPath(ruta).suffix.lower() in EXT_PY
-            _anotar_capas(repo, r, nuevo, ruta, _motivos_py(texto) if es_py else _motivos_js(texto))
+            if PurePosixPath(ruta).suffix.lower() in EXT_PY:
+                _anotar_capas(repo, r, nuevo, ruta, _motivos_py(repo.texto(ruta) or ""))
+            else:
+                _juzgar_js(repo, r, nuevo, ruta)
         r.comprobo(
             f"COD-3: {len(rutas)} archivo(s) de `{raiz}/` sin interfaz, red ni base de datos"
         )
@@ -550,7 +617,8 @@ def _anotar_capas(
 # prueba versionada los nombra, comprobado con `git grep -w`).
 
 CASO_PY = re.compile(r"^(?:[^/]+/)?app/aplicacion/casos/([A-Za-z]\w*)\.py$")
-CASO_TS = re.compile(r"^frontend/src/aplicacion/(?!puertos/)([A-Za-z]\w*)\.tsx?$")
+# Con guion: `rechazar-tramite.ts` es un caso de uso y no se contaba (2026-12-27).
+CASO_TS = re.compile(r"^frontend/src/aplicacion/(?!puertos/)([A-Za-z][\w-]*)\.tsx?$")
 PRUEBA = re.compile(r"(^|/)tests?/.*\.py$|\.(test|spec)\.tsx?$")
 
 
@@ -614,6 +682,7 @@ def comprobar(repo: Repo, r: Resultado) -> None:
 
     # Las cuatro ramas de la severidad por fecha, compartidas con j14 (`Siembra`).
     siembra = leer_siembra(marcador, VIGENCIA, CAPA)
+    r.no_evaluado += siembra.nota_ilegible(MARCADOR)
     nuevo, contexto = siembra.nuevo, siembra.contexto(CAPA, MARCADOR)
     if siembra.vigente and not siembra.adopta:
         r.supresiones.append(
@@ -626,13 +695,21 @@ def comprobar(repo: Repo, r: Resultado) -> None:
     # `.semilla` declara `ajeno:` (cada carpeta, una supresión publicada). Ver comun_semilla.
     ajenos = leer_ajeno(marcador)
     for ruta in ajenos:
-        r.supresiones.append(f"{MARCADOR} declara `ajeno: {ruta}` — COD-1 y COD-2 no la miden")
+        r.supresiones.append(
+            f"{MARCADOR} declara `ajeno: {ruta}` — COD-1, COD-2, COD-4 y el COD-3 de los "
+            "servicios hermanos no la miden"
+        )
+        if not any(v.startswith(ruta) for v in repo.versionados()):
+            r.no_evaluado.append(
+                f"{MARCADOR} declara `ajeno: {ruta}` y ningún archivo versionado empieza por "
+                "esa ruta: no excluye nada"
+            )
     excluidos = tuple(ajenos) + (DE_LA_MAQUETA if leer_maqueta(marcador) else ())
     _tamano(repo, r, nuevo, contexto, excluidos)
     _typescript(repo, r, nuevo, contexto, excluidos)
     _capas_frontend(repo, r, nuevo, contexto)
     _capas_backend(repo, r, nuevo)
-    _capas_hermanos(repo, r, nuevo)
+    _capas_hermanos(repo, r, nuevo, excluidos)
     _casos_probados(repo, r, excluidos)
     _zen(repo, r)
 

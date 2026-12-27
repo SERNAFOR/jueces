@@ -52,15 +52,13 @@ from comun import Repo, Resultado, ejecutar, ignora_env, sin_indice, suprimido  
 
 PERFILES = ("aplicacion", "encuadre_operativo")
 
-# Lo que el reusable excluye, anclado a la raiz del repositorio.
-EXCLUIDO_ANCLADO = ("/.git", "/.env", "/data/")
-
 # `.env`, `web/.env`, `frontend/.env`: el archivo de secretos por convencion.
 ENV_EXACTO = re.compile(r"(^|/)\.env$")
 # `.env.production`, `.env.local`: convencion de Vite/Next. Suelen llevar
 # configuracion de build y no secretos, asi que avisan en vez de bloquear.
-ENV_VARIANTE = re.compile(r"(^|/)\.env\.[A-Za-z0-9_-]+$")
-ENV_EJEMPLO = re.compile(r"(^|/)\.env\.(example|sample|template|dist)$")
+# Con uno o más sufijos: `.env.production.local` es de Vite (2026-12-27).
+ENV_VARIANTE = re.compile(r"(^|/)\.env(\.[A-Za-z0-9_-]+)+$")
+ENV_EJEMPLO = re.compile(r"(^|/)\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|dist)$")
 
 EN_DATA_RAIZ = re.compile(r"^data/")
 
@@ -123,7 +121,7 @@ def comprobar_gitignore(repo: Repo, r: Resultado) -> None:
 
     # El error documentado: `data/` sin barra inicial casa a CUALQUIER profundidad.
     for n, patron in entradas:
-        if patron.rstrip("/") != "data" or patron.startswith("/"):
+        if patron.rstrip("/") not in ("data", "**/data", "/**/data"):
             continue
         if motivo := suprimido(lineas, n - 1, "G8-8"):
             r.supresiones.append(f".gitignore:{n} `{patron}` sin anclar — {motivo}")
@@ -134,17 +132,33 @@ def comprobar_gitignore(repo: Repo, r: Resultado) -> None:
             if p.is_dir() and ".git" not in p.parts
         )[:3]
         evidencia = f" En este repositorio ya existe {', '.join(anidados)}." if anidados else ""
-        r.bloquea(
-            "G8-8",
-            ".gitignore",
-            f"`{patron}` no está anclado con barra inicial",
+        manifestacion = (
             "git ignora CUALQUIER carpeta llamada `data` a cualquier profundidad, "
             "incluida `frontend/src/data/`, que es donde suele vivir un catálogo "
             "generado que sí hay que versionar. El archivo desaparece del "
             "repositorio sin error, y en el servidor la aplicación arranca sin "
-            "él." + evidencia,
+            "él." + evidencia
+        )
+        arreglo = "escribir `/data/`, con barra inicial (Guía 8, punto 8)"
+        if "**" in patron:
+            # Hace lo mismo que `data/`. AVISA y no BLOQUEA: hasta el 2026-12-27 salía
+            # verde, y ampliar lo que bloquea es una mayor nueva (`docs/VERSIONADO.md`).
+            r.avisa(
+                "G8-8",
+                ".gitignore",
+                f"`{patron}` casa a cualquier profundidad, no sólo en la raíz",
+                manifestacion,
+                linea=n,
+                arreglo=arreglo,
+            )
+            continue
+        r.bloquea(
+            "G8-8",
+            ".gitignore",
+            f"`{patron}` no está anclado con barra inicial",
+            manifestacion,
             linea=n,
-            arreglo="escribir `/data/`, con barra inicial (Guía 8, punto 8)",
+            arreglo=arreglo,
         )
 
 
@@ -165,18 +179,19 @@ def comprobar_lo_que_viaja(repo: Repo, r: Resultado) -> None:
             continue
 
         if ENV_EXACTO.search(ruta):
-            if ruta == ".env":
-                # En la raiz el rsync SI lo excluye, asi que no llega al
-                # servidor. El problema es otro y es peor: esta en git.
+            if ruta == ".env" or EN_DATA_RAIZ.match(ruta):
+                # En la raiz el rsync SI lo excluye, y tambien todo `/data/` (de un
+                # `data/.env` se decia «llega al servidor», falso, hasta el 2026-12-27).
+                # El problema es otro y es peor: esta en git.
                 r.bloquea(
                     "G8-8",
                     ruta,
-                    "`.env` está versionado",
+                    f"`{ruta}` está versionado",
                     "figure o no en el `.gitignore`, git no ignora lo que ya está "
                     "trackeado: el archivo sigue en el repositorio y en todo su "
                     "historial, accesible para cualquiera que tenga acceso de "
                     "lectura, y borrarlo en un commit nuevo no lo saca del pasado",
-                    arreglo="`git rm --cached .env`, rotar TODO lo que contenía "
+                    arreglo=f"`git rm --cached {ruta}`, rotar TODO lo que contenía "
                     "—porque hay que darlo por comprometido— y solo después "
                     "purgar el historial",
                 )
@@ -194,7 +209,7 @@ def comprobar_lo_que_viaja(repo: Repo, r: Resultado) -> None:
                     "(Guía 8, punto 10)",
                 )
 
-        elif ENV_VARIANTE.search(ruta):
+        elif ENV_VARIANTE.search(ruta) and not EN_DATA_RAIZ.match(ruta):
             r.avisa(
                 "G8-10",
                 ruta,

@@ -55,6 +55,45 @@ class PruebaInformar(unittest.TestCase):
         self.assertIn("::error file=.env,line=1::[j09/G8-4]", self._salida("bloqueante"))
 
 
+class PruebaEscape(unittest.TestCase):
+    """Un valor del repositorio examinado no puede partir la anotación ni emitir otra."""
+
+    def test_saltos_de_linea_porcentaje_y_coma(self):
+        r = Resultado(juez="j99", descripcion="prueba")
+        r.bloquea("X-1", "a,b:c.py", "uno\n::error::dos 100%", "se ve", linea=3)
+        r.no_evaluado.append("nota\n::error::tres")
+        r.supresiones.append("motivo\n::error::cuatro")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            informar(r, modo="bloqueante", en_github=True)
+        errores = [linea for linea in buf.getvalue().splitlines() if linea.startswith("::error")]
+        esperado = "::error file=a%2Cb%3Ac.py,line=3::[j99/X-1] uno%0A::error::dos 100%25 — se ve"
+        self.assertEqual([esperado], errores)
+
+
+class PruebaConsolaSinUtf8(unittest.TestCase):
+    def test_un_caracter_que_no_cabe_no_tumba_al_juez(self):
+        """En Windows con la salida redirigida, `≤` lanzaba `UnicodeEncodeError` y el
+        proceso salía 1 sin informe."""
+        codigo = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import comun; "
+            "comun.salida_tolerante(); print('max-depth \\u2264 4'); print('sigue')"
+        )
+        p = subprocess.run(
+            [sys.executable, "-B", "-c", codigo, str(RAIZ / "jueces")],
+            capture_output=True,
+            encoding="cp1252",
+            env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        )
+        self.assertEqual(0, p.returncode, p.stderr)
+        self.assertEqual(["max-depth ? 4", "sigue"], p.stdout.splitlines())
+
+    def test_los_dos_puntos_de_entrada_la_llaman(self):
+        for nombre in ("comun.py", "correr.py"):
+            texto = (RAIZ / "jueces" / nombre).read_text(encoding="utf-8")
+            self.assertRegex(texto, r"(?m)^    salida_tolerante\(\)$", nombre)
+
+
 class PruebaEtiquetaEnConsola(unittest.TestCase):
     """La consola dice la severidad REAL, también en advisory.
 

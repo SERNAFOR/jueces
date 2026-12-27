@@ -57,6 +57,15 @@ class PruebaIgnoraEnv(unittest.TestCase):
         self.assertFalse(ignora_env(["/.env*", "!/.env"]))
         self.assertTrue(ignora_env(["!.env", ".env"]))
 
+    def test_una_lista_blanca_tambien_lo_deja_fuera(self):
+        """`*` y debajo lo que sí entra: excluye el `.env` por excluirlo todo. Bloqueaba."""
+        for lineas in (["*", "!backend/"], ["/*", "!/README.md"], [".*", "!.github/"], ["**"]):
+            with self.subTest(lineas=lineas):
+                self.assertTrue(ignora_env(lineas))
+        self.assertFalse(ignora_env(["*", "!.env"]))
+        self.assertFalse(ignora_env(["*", "!*"]))
+        self.assertFalse(ignora_env([".*", "!.*"]))
+
 
 class PruebaJ08(CasoConRepo):
     MODULO = j08
@@ -86,6 +95,11 @@ class PruebaJ01(CasoConRepo):
         self.repo.escribe("docker-compose.yml", self.COMPOSE)
         self.repo.escribe(".dockerignore", ".git\n.env.*\n")
         self.assertRegla("DK-4", "BLOQUEA", "no excluye `.env`")
+
+    def test_una_lista_blanca_excluye_el_env_del_contexto(self):
+        self.repo.escribe("docker-compose.yml", self.COMPOSE)
+        self.repo.escribe(".dockerignore", "*\n!backend/\n")
+        self.assertSinRegla("DK-4")
 
     def test_doble_asterisco_excluye_el_env_del_contexto(self):
         self.repo.escribe("docker-compose.yml", self.COMPOSE)

@@ -200,6 +200,33 @@ class PruebaAud1(CasoConRepo):
         h = self.assertRegla("AUD-1", "BLOQUEA", "montar_acceso")
         self.assertEqual(aud.MAIN, h.archivo)
 
+    def test_un_montaje_comentado_avisa_y_no_bloquea(self) -> None:
+        """Hasta el 2026-12-27 `# montar_acceso(app, c)` salía verde. AVISA y no BLOQUEA: lo
+        que hoy está verde no se pone rojo sin una mayor nueva (docs/VERSIONADO.md)."""
+        for main in ("# montar_acceso(app, c)\napp = 1\n", '"""montar_acceso(app)."""\napp = 1\n'):
+            with self.subTest(main=main):
+                self._app_cableada()
+                self.repo.escribe(aud.MAIN, main)
+                r = self.repo.juzga()
+                h = self.assertRegla("AUD-1", "AVISA", "no la llama", r)
+                self.assertEqual(aud.MAIN, h.archivo)
+                self.assertFalse([b for b in r.bloqueantes if b.regla == "AUD-1"])
+
+    def test_una_ruta_de_ultimos_ingresos_comentada_avisa_y_no_bloquea(self) -> None:
+        self._app_cableada()
+        self.repo.escribe(aud.RUTA_ACTIVIDAD, '# @router.get("/ultimos-ingresos")\nx = 1\n')
+        r = self.repo.juzga()
+        self.assertRegla("AUD-1", "AVISA", "sólo aparece en un comentario", r)
+        self.assertFalse([b for b in r.bloqueantes if b.regla == "AUD-1"])
+
+    def test_las_formas_reales_de_montar_y_servir_no_avisan(self) -> None:
+        self._app_cableada()
+        self.repo.escribe(aud.MAIN, "from app.composicion import acceso\nacceso.montar_acceso(1)\n")
+        self.repo.escribe(
+            aud.RUTA_ACTIVIDAD, 'P = "/actividad"\n@r.get(f"{P}/ultimos-ingresos")\ndef f(): ...\n'
+        )
+        self.assertEqual([], self._aud1())
+
     # -- lo que registra ---------------------------------------------------------
 
     def test_registra_su_comprobacion(self) -> None:

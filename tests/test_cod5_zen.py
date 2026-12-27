@@ -91,6 +91,29 @@ class PruebaCod5(CasoConRepo):
         )
         self.assertRegla("COD-5", "AVISA", "npm run lint")
 
+    def test_un_paso_comentado_no_corre_nada(self) -> None:
+        """Hasta el 2026-12-27 bastaba con que el workflow lo NOMBRARA."""
+        self._app_completa(
+            ci="jobs:\n  a:\n    steps:\n      # - run: ruff check . && ruff format --check .\n"
+            "      - run: echo  # npm run lint\n"
+        )
+        r = self.repo.juzga()
+        self.assertRegla("COD-5", "AVISA", "ruff check", r)
+        self.assertRegla("COD-5", "AVISA", "npm run lint", r)
+
+    def test_ruff_format_con_el_argumento_delante_es_la_misma_orden(self) -> None:
+        self._app_completa(ci=CI_COMPLETO.replace("format --check .", "format . --check"))
+        self.assertEqual([], self._cod5())
+        self._app_completa(ci=CI_COMPLETO.replace("format --check .", "format . && x --check"))
+        self.assertRegla("COD-5", "AVISA", "ruff format --check")
+
+    def test_reglas_con_otra_forma_avisan_y_no_revientan(self) -> None:
+        """Un juez que revienta sale 1 en cualquier modo, por una regla que sólo avisa."""
+        for reglas in (None, [], {"no-empty": {"a": 1}}, {"no-empty": [["error"]]}):
+            with self.subTest(reglas=reglas):
+                self._app_completa(oxlint={"rules": reglas})
+                self.assertRegla("COD-5", "AVISA")
+
     def test_nunca_bloquea(self) -> None:
         self.repo.escribe("backend/app/main.py", "x = 1\n").escribe("frontend/package.json", "{}\n")
         r = self.repo.juzga()

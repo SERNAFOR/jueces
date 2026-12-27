@@ -72,10 +72,12 @@ class Servicio:
     expuestos: tuple[str, ...]  # entradas de `ports:` que no van a 127.0.0.1
     # Las de `expuestos` que publican `APP_PORT`: el puerto al que entra el frente.
     de_la_app: tuple[str, ...] = ()
+    # `cap_add` con `ALL`: devuelve lo que `cap_drop: [ALL]` quitó.
+    recupera_todo: bool = False
 
     @property
     def limpio(self) -> bool:
-        return not (self.faltan or self.deshace or self.expuestos)
+        return not (self.faltan or self.deshace or self.expuestos or self.recupera_todo)
 
 
 def _lista(valor: Any) -> list[Any]:
@@ -88,11 +90,15 @@ def _verdadero(valor: Any) -> bool:
     return valor is True or (isinstance(valor, str) and valor.strip().lower() == "true")
 
 
+def _con_all(valor: Any) -> bool:
+    return any(str(c).strip().upper() == "ALL" for c in _lista(valor))
+
+
 def _faltan(s: dict[str, Any]) -> tuple[str, ...]:
     faltan: list[str] = []
     if not _verdadero(s.get("read_only")):
         faltan.append("`read_only: true`")
-    if not any(str(c).strip().upper() == "ALL" for c in _lista(s.get("cap_drop"))):
+    if not _con_all(s.get("cap_drop")):
         faltan.append("`cap_drop: [ALL]`")
     opciones = _lista(s.get("security_opt"))
     if not any(SIN_NUEVOS_PRIVILEGIOS.match(str(o).strip()) for o in opciones):
@@ -147,7 +153,9 @@ def mirar_servicio(nombre: str, s: dict[str, Any]) -> Servicio:
     puertos = [p for p in _lista(s.get("ports")) if _expuesto(p)]
     expuestos = tuple(_describir(p) for p in puertos)
     de_la_app = tuple(_describir(p) for p in puertos if _publica_app_port(p))
-    return Servicio(nombre, _faltan(s), _deshace(s), expuestos, de_la_app)
+    return Servicio(
+        nombre, _faltan(s), _deshace(s), expuestos, de_la_app, _con_all(s.get("cap_add"))
+    )
 
 
 # Las aplicaciones de SERNAFOR que se publican en fuego (vm5), tierra (vm6) o aire (vm7) las
@@ -260,11 +268,23 @@ NOMBRE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 FIJADO = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*===?\s*[^\s;\\]+")
 HASH = re.compile(r"--hash=sha256:[0-9a-fA-F]{64}\b")
 INCLUIR = re.compile(r"^\s*(?:-r|--requirement)(?:\s+|=)(\S+)")
+# `git+https://…` no es un paquete llamado `git` (2026-12-27): su nombre va en `#egg=`.
+POR_URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+EGG = re.compile(r"#(?:.*&)?egg=([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 def normalizado(nombre: str) -> str:
     """El nombre de un paquete como lo compara pip (PEP 503): `Foo_Bar` es `foo-bar`."""
     return re.sub(r"[-_.]+", "-", nombre).lower()
+
+
+def _nombre_pedido(requisito: str) -> str | None:
+    """El paquete que nombra un requisito. La URL no se cita: puede llevar una credencial."""
+    if POR_URL.match(requisito):
+        egg = EGG.search(requisito)
+        return normalizado(egg.group(1)) if egg else "(un requisito por URL, sin nombre)"
+    nombre = NOMBRE.match(requisito)
+    return normalizado(nombre.group(1)) if nombre and not requisito.startswith("-") else None
 
 
 def requisitos(texto: str) -> list[tuple[int, str]]:
@@ -337,9 +357,8 @@ def pedidos(leer: Callable[[str], str | None], ruta: str) -> Pedidos:
                 destino = posixpath.join(posixpath.dirname(actual), incluido.group(1))
                 pendientes.append(posixpath.normpath(destino))
                 continue
-            nombre = NOMBRE.match(requisito)
-            if nombre and not requisito.startswith("-"):
-                nombres.add(normalizado(nombre.group(1)))
+            if nombre := _nombre_pedido(requisito):
+                nombres.add(nombre)
     return Pedidos(frozenset(nombres), tuple(ilegibles))
 
 
@@ -442,7 +461,8 @@ def _faltas_de_set(d: Directiva) -> list[Falta]:
 # nginx guarda el cuerpo en /tmp, que el compose deja en 32 MB, y `0` lo dejaría sin límite.
 PERMISO = "$permiso_terreno"
 VALOR_DE_PERMISO = frozenset(("", "self"))
-SUBIDA = re.compile(r"^(\d+)([km])$")
+# nginx lee la unidad en mayúscula o minúscula: `20M` es `20m` (2026-12-27).
+SUBIDA = re.compile(r"^(\d+)([km])$", re.IGNORECASE)
 SUBIDA_MAXIMA_KB = 25 * 1024
 
 
@@ -460,7 +480,7 @@ def _falta_de_permiso(d: Directiva) -> list[Falta]:
 
 def _falta_de_subida(d: Directiva) -> list[Falta]:
     m = SUBIDA.match(d.palabras[1]) if len(d.palabras) == 2 else None
-    kb = int(m.group(1)) * (1024 if m.group(2) == "m" else 1) if m else 0
+    kb = int(m.group(1)) * (1024 if m.group(2).lower() == "m" else 1) if m else 0
     if 1 <= kb <= SUBIDA_MAXIMA_KB:
         return []
     valor = " ".join(d.palabras[1:])
@@ -489,6 +509,11 @@ def faltas_de_origenes(texto: str) -> list[Falta]:
             continue  # el cierre de un bloque ya contado en su apertura
         hallado = " ".join(d.palabras[:2]) or d.cierre
         faltas.append(
-            Falta(d.linea, f"`{hallado}`: sólo se admite `set $csp_<directiva>_extra`", hallado)
+            Falta(
+                d.linea,
+                f"`{hallado}`: sólo se admite `set $csp_<directiva>_extra`, "
+                f"`set {PERMISO}` y `client_max_body_size`",
+                hallado,
+            )
         )
     return faltas

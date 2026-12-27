@@ -1155,6 +1155,24 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### Sin publicar, 2026-12-27 — auditoría integral: falsos rojos, falsos verdes que avisan y fallos del motor
+
+**No tiene número ni tag.** Publicarla, y mover `v2`, requiere la autorización de Luis Monsalve.
+
+- **Dejan de bloquear casos correctos:** `DK-3`, `DK-4`, `G8-4`, `G8-8`, `G8-9`, `COD-3`,
+  `UI-3` y `UI-15`.
+- **Avisan de lo que antes no veían:** `DK-3`, `G8-2` a `G8-5`, `G8-8`, `G8-10`, `G8-11`,
+  `COD-3`, `COD-4`, `UI-9`, `AUD-1` y `SEG-1`, entre otras. Son `AVISA` porque subirlas a `BLOQUEA`
+  puede poner rojo a un repositorio hoy verde, y eso es una mayor nueva.
+- **Motor y workflows:** `resumen.yml` ya no rompe el build si falta el token, las anotaciones
+  se escapan, la consola de Windows no tumba el gate y cuatro entradas que hacían fallar a un
+  juez se leen o se anotan.
+
+Va en `v2.x`: en la calibración, sobre 186 de los 192 repositorios con git del disco, ninguno
+pasa de verde a rojo. Los otros 6 no terminaron a tiempo y no se compararon. El resultado está en
+`docs/auditoria_integral/05_validacion_y_pruebas.md`; el detalle de cada
+cambio, en `04_correcciones_aplicadas.md`. El lock no cambia.
+
 ### `v2.0.42`, 2026-12-15 — MAQ-2: la aplicación que adoptó una maqueta y no tiene negocio
 
 Encargo de Luis Monsalve del 2026-12-14 (que la fábrica se acerque al modelo de negocio de

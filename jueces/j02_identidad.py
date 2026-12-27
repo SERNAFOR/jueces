@@ -91,8 +91,36 @@ def _lado_host(valor: object) -> str | None:
     v = PROTOCOLO.sub("", str(valor).strip().strip('"').strip("'"))
     trozos = partir_puerto(v)
     if len(trozos) < 2 or not trozos[-1].isdigit():
-        return None  # `8000` a secas: expone al contenedor, no al host
+        # `8000` a secas publica en un puerto del host AL AZAR: no hay un número que juzgar.
+        # (Hasta el 2026-12-27 aquí decía que no lo publicaba.) Lo demás que cae aquí lo
+        # lee `_lado_host_ampliado`.
+        return None
     return trozos[-2] or None
+
+
+def _lado_host_ampliado(valor: object) -> str | None:
+    """El lado del host en las formas que `_lado_host` no lee: la sintaxis larga
+    (`published:`) y la corta cuyo contenedor es una variable o un rango."""
+    if isinstance(valor, dict):
+        return str(valor.get("published") or "").strip() or None
+    trozos = partir_puerto(PROTOCOLO.sub("", str(valor).strip().strip('"').strip("'")))
+    return trozos[-2].strip() or None if len(trozos) >= 2 else None
+
+
+def _linea_de(texto: str, entrada: object) -> int | None:
+    """La línea de una entrada de `ports:`, sin contar los comentarios.
+
+    Hasta el 2026-12-27 se buscaba sólo el número, y lo encontraba antes en una URL del
+    `environment:`: el hallazgo salía en otra línea y el marcador no lo suprimía."""
+    if isinstance(entrada, dict):
+        valor = re.escape(str(entrada.get("published")))
+        patron = re.compile(rf"published[\"']?:\s*[\"']?{valor}(?!\d)")
+    else:
+        patron = re.compile(rf"(?<![\w.:-]){re.escape(str(entrada))}(?!\d)")
+    for i, linea in enumerate(texto.splitlines(), start=1):
+        if not linea.lstrip().startswith("#") and patron.search(linea):
+            return i
+    return None
 
 
 def _variable(host: str) -> str | None:
@@ -153,10 +181,13 @@ def comprobar_puerto(repo: Repo, r: Resultado) -> None:
         for nombre, s in servicios.items():
             if not isinstance(s, dict):
                 continue
-            for p in s.get("ports") or []:
-                host = _lado_host(p)
-                if host:
-                    _juzgar_publicacion(r, ruta, texto, nombre, host)
+            puertos = s.get("ports") or []
+            if not isinstance(puertos, list):
+                # Compose exige una lista. Con `ports: 8000` el juez reventaba (2026-12-27).
+                r.no_evaluado.append(f"{ruta}: el `ports:` de `{nombre}` no es una lista.")
+                continue
+            for p in puertos:
+                _juzgar_publicacion(r, ruta, texto, nombre, p)
 
     # NO se juzga el valor de APP_PORT en `.env.example`. La primera version de
     # este juez avisaba si el numero caia fuera del rango de la flota, y la
@@ -175,44 +206,61 @@ def comprobar_puerto(repo: Repo, r: Resultado) -> None:
     )
 
 
-def _juzgar_publicacion(r: Resultado, ruta: str, texto: str, servicio: str, host: str) -> None:
+def _juzgar_publicacion(
+    r: Resultado, ruta: str, texto: str, servicio: str, entrada: object
+) -> None:
+    # Las formas que se leen desde el 2026-12-27 sólo AVISAN: hasta ese día salían verdes,
+    # y ampliar lo que bloquea es una mayor nueva (`docs/VERSIONADO.md`).
+    de_siempre = _lado_host(entrada)
+    host = de_siempre or _lado_host_ampliado(entrada)
+    if not host:
+        return
     # `${APP_PORT:-8080}` es la forma correcta: el valor real lo pone el `.env`
     # del servidor y el default solo sirve para levantar en local. Se compara el
     # NOMBRE de la variable, no el texto: `${PUERTO:?defina APP_PORT}` es PUERTO.
-    if "$" in host:
-        if _variable(host) != "APP_PORT":
-            r.bloquea(
-                "G8-2",
-                ruta,
-                f"el servicio `{servicio}` publica `{host}`, que no es `APP_PORT`",
-                "el bootstrap del servidor y el smoke test del despliegue usan "
-                "`APP_PORT`; publicar por otra variable significa que el "
-                "`curl -sf http://127.0.0.1:$APP_PORT/health` apunta a un puerto "
-                "donde no hay nadie, o peor, donde hay otra aplicación",
-                linea=numero_de_linea(texto, "ports:"),
-                arreglo='publicar `"${APP_PORT:-8080}:8000"`',
-            )
+    por_variable = "$" in host
+    if por_variable and _variable(host) == "APP_PORT":
         return
+    if not por_variable and not re.fullmatch(r"\d+(?:-\d+)?", host):
+        return
+    bloquea = de_siempre is not None and (por_variable or host.isdigit())
 
-    if not host.isdigit():
-        return
+    n = _linea_de(texto, entrada)
+    # La primera línea con el número se sigue mirando: es donde se buscaba el marcador
+    # hasta el 2026-12-27, y quien lo puso ahí no debe volverse rojo.
+    for candidata in (n, None if por_variable else numero_de_linea(texto, host)):
+        if candidata is None:
+            continue
+        if motivo := suprimido(texto.splitlines(), candidata - 1, "G8-2"):
+            que = "publica por otra variable" if por_variable else "puerto cableado"
+            r.supresiones.append(f"{ruta}:{candidata} {que} — {motivo}")
+            return
 
-    n = numero_de_linea(texto, host) or 1
-    if motivo := suprimido(texto.splitlines(), n - 1, "G8-2"):
-        r.supresiones.append(f"{ruta}:{n} puerto cableado — {motivo}")
-        return
-    r.bloquea(
-        "G8-2",
-        ruta,
-        f"el servicio `{servicio}` cablea el puerto {host} en el compose",
-        "el puerto deja de venir del `.env` del servidor, así que reasignarlo exige "
-        "editar y desplegar el repositorio. Y si dos apps cablean el mismo número, "
-        "el smoke test de una puede dar VERDE contra el `/health` de la otra: el "
-        "despliegue parece correcto estando roto",
-        linea=n,
-        arreglo='publicar `"${APP_PORT:-8080}:8000"` y fijar el número real en el '
-        "`.env` del servidor (Guía 8, punto 2)",
-    )
+    if por_variable:
+        mensaje = f"el servicio `{servicio}` publica `{host}`, que no es `APP_PORT`"
+        manifestacion = (
+            "el bootstrap del servidor y el smoke test del despliegue usan "
+            "`APP_PORT`; publicar por otra variable significa que el "
+            "`curl -sf http://127.0.0.1:$APP_PORT/health` apunta a un puerto "
+            "donde no hay nadie, o peor, donde hay otra aplicación"
+        )
+        arreglo = 'publicar `"${APP_PORT:-8080}:8000"`'
+    else:
+        mensaje = f"el servicio `{servicio}` cablea el puerto {host} en el compose"
+        manifestacion = (
+            "el puerto deja de venir del `.env` del servidor, así que reasignarlo exige "
+            "editar y desplegar el repositorio. Y si dos apps cablean el mismo número, "
+            "el smoke test de una puede dar VERDE contra el `/health` de la otra: el "
+            "despliegue parece correcto estando roto"
+        )
+        arreglo = (
+            'publicar `"${APP_PORT:-8080}:8000"` y fijar el número real en el '
+            "`.env` del servidor (Guía 8, punto 2)"
+        )
+    if bloquea:
+        r.bloquea("G8-2", ruta, mensaje, manifestacion, linea=n, arreglo=arreglo)
+    else:
+        r.avisa("G8-2", ruta, mensaje, manifestacion, linea=n, arreglo=arreglo)
 
 
 def comprobar(repo: Repo, r: Resultado) -> None:

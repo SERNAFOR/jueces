@@ -120,5 +120,32 @@ class PruebaLoQueViaja(CasoConRepo):
         self.assertEqual([], r.hallazgos, [h.mensaje for h in r.hallazgos])
 
 
+class PruebaAuditoria20261227(CasoConRepo):
+    MODULO = j08
+
+    def test_env_dentro_de_data_esta_en_git_pero_no_llega_al_servidor(self):
+        """El rsync excluye `/data/` entero: decía «llega al servidor», y era falso."""
+        self.repo.escribe(".gitignore", GITIGNORE_CORRECTO)
+        self.repo.escribe("data/.env", "A=1\n")
+        self.repo.escribe("data/.env.local", "A=1\n")
+        r = self.repo.juzga()
+        self.assertRegla("G8-8", "BLOQUEA", "`data/.env` está versionado", r)
+        self.assertRegla("G8-10", "AVISA", "`data/.env.local` está versionado dentro", r)
+        self.assertFalse([h for h in r.hallazgos if "viaja" in h.mensaje], r.hallazgos)
+
+    def test_variante_con_dos_sufijos(self):
+        self.repo.escribe(".gitignore", GITIGNORE_CORRECTO)
+        self.repo.escribe("web/.env.production.local", "A=1\n")
+        self.repo.escribe(".env.dev.example", "A=1\n")
+        r = self.repo.juzga()
+        self.assertRegla("G8-10", "AVISA", "`web/.env.production.local` viaja", r)
+        self.assertEqual(1, len(r.hallazgos), r.hallazgos)
+
+    def test_data_con_doble_asterisco_avisa(self):
+        self.repo.escribe(".gitignore", "/.env\n**/data/\n")
+        self.assertRegla("G8-8", "AVISA", "cualquier profundidad")
+        self.assertSinBloqueos()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -100,7 +100,7 @@ jobs:
           python3 -m ruff check --target-version py310 .
           python3 -m ruff format --check --target-version py310 .
 
-      - name: actionlint sobre el reusable
+      - name: actionlint sobre los reusables
         # La validación que de verdad cuenta es la de GitHub al LLAMAR al reusable (el
         # job de abajo), pero llega tarde: `v2.0.3` salió rota por dos defectos que
         # actionlint señala. Versión fijada y el binario comprobado contra su sha256
@@ -123,7 +123,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archivo" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -color -shellcheck= -pyflakes= \
             -ignore 'property "job_workflow_ref" is not defined' \
-            .github/workflows/verificar.yml
+            .github/workflows/verificar.yml .github/workflows/resumen.yml
 
       - name: Los jueces sobre su propio repositorio
         # Dogfooding, y no es simbólico: este repo es PÚBLICO. Si un fixture con

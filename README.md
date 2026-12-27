@@ -76,7 +76,7 @@ Los hallazgos, el registro de puertos y los decretos siguen **privados** en
 
 | Modo | Qué hace | Para qué |
 |---|---|---|
-| `advisory` | informa todo, sale **0** | medir la distancia sin dejar a la flota sin poder desplegar sus arreglos urgentes |
+| `advisory` | informa todo, sale **0** aunque haya bloqueantes; sale 1 si un juez falla o si ninguno comprobó nada | medir la distancia sin dejar a la flota sin poder desplegar sus arreglos urgentes |
 | `bloqueante` | un hallazgo `BLOQUEA` hace salir **1** | la compuerta de verdad |
 
 El paso de uno a otro es **por regla y con fecha escrita**, no por criterio de

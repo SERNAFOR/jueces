@@ -314,6 +314,13 @@ class PruebaCatalogo(unittest.TestCase):
             "prefijos declarados en «Documentos fuente» que ninguna regla vigente usa",
         )
 
+    def test_el_ers_nombra_cada_regla_vigente(self):
+        """El 2026-12-27 le faltaban ocho: se añadían al catálogo y no a los requisitos."""
+        vigentes = set(re.findall(r"^\| `([A-Z0-9]+-\d+)`", self.texto, re.MULTILINE))
+        self.assertGreater(len(vigentes), 30, "no se leyó el catálogo")
+        ers = leer("docs/ERS.md")
+        self.assertEqual([], sorted(r for r in vigentes if f"`{r}`" not in ers))
+
     def test_una_regla_sin_fuente_no_declara_fuente(self):
         self.assertTrue(prefijos_sin_fuente(self.texto))
         self.assertEqual(

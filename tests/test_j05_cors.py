@@ -2,7 +2,7 @@
 
 Fixtures SINTÉTICOS: este repositorio es público.
 
-La prueba que más importa de este archivo es `test_sin_cors_es_no_aplica`. Un
+La prueba que más importa de este archivo es `test_sin_cors_es_no_aplica_y_no_un_hallazgo`. Un
 juez que tratara «esta app no usa CORS» como un defecto pondría rojos a
 `coipo_prensa2` y `COIPO_ENTREGA_PLANTA`, que sirven frontend y API bajo el
 MISMO origen y por tanto no necesitan CORS. Ese falso positivo no se arregla
@@ -117,6 +117,62 @@ class PruebaCors(CasoConRepo):
         r = self.repo.juzga()
         self.assertEqual([], r.bloqueantes)
         self.assertEqual(1, len(r.supresiones), r.supresiones)
+
+
+class PruebaFormasDeCors(CasoConRepo):
+    """Lo que salía verde o NO_APLICA hasta el 2026-12-27: avisa, no bloquea."""
+
+    MODULO = j05
+
+    def test_un_comodin_escrito_de_otra_forma_avisa(self):
+        casos = {
+            "cadena": main_con('"*"'),
+            "conjunto": main_con('{"*"}'),
+            "mezcla": main_con('["*", settings.otro]'),
+            "constante": 'ORIGENES = ["*"]\n' + main_con("ORIGENES"),
+            "Middleware": (
+                "app = FastAPI(middleware=[Middleware(CORSMiddleware, allow_origins=['*'])])\n"
+            ),
+            "otro nombre": (
+                "from fastapi.middleware.cors import CORSMiddleware as X\n"
+                "app.add_middleware(X, allow_origins=['*'])\n"
+            ),
+        }
+        for nombre, codigo in casos.items():
+            with self.subTest(nombre=nombre):
+                self.repo.escribe("backend/main.py", codigo)
+                self.assertRegla("G8-5", "AVISA", "acepta `*`")
+                self.assertSinBloqueos()
+
+    def test_un_regex_que_acepta_todo_avisa_y_uno_anclado_no(self):
+        for patron, avisa in ((".*", True), (r"https://[a-z]+\.conaf\.cl", False), ("(", False)):
+            with self.subTest(patron=patron):
+                self.repo.escribe(
+                    "backend/main.py",
+                    f"app.add_middleware(CORSMiddleware, allow_origin_regex={patron!r})\n",
+                )
+                if avisa:
+                    self.assertRegla("G8-5", "AVISA", "acepta cualquier origen")
+                else:
+                    self.assertSinRegla("G8-5")
+
+    def test_lo_que_no_se_sabe_no_se_juzga(self):
+        """Una constante que se amplía, y una mezcla que puede leer `CORS_ORIGINS`."""
+        self.repo.escribe(".env.example", "CORS_ORIGINS=https://iam.conaf.cl\n")
+        for codigo in (
+            'ORIGENES = ["*"]\nORIGENES = settings.cors\n' + main_con("ORIGENES"),
+            main_con('["https://iam.conaf.cl", *settings.cors_origins]'),
+        ):
+            with self.subTest(codigo=codigo):
+                self.repo.escribe("backend/main.py", codigo)
+                self.assertSinRegla("G8-5")
+
+    def test_un_archivo_con_cors_que_no_parsea_no_es_no_aplica(self):
+        self.repo.escribe("backend/main.py", main_con('["*"]') + "def f(:\n")
+        r = self.repo.juzga()
+        self.assertRegla("G8-5", "AVISA", "no se pudo leer", r)
+        self.assertSinBloqueos(r)
+        self.assertEqual([], r.no_aplica)
 
 
 if __name__ == "__main__":

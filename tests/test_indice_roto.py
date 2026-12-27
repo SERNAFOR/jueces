@@ -56,7 +56,9 @@ DEFINE_EL_INDICE = "comun"
 PENDIENTES = {
     "j12_semilla": "lee el índice por `comun_auditoria.lo_que_falta()` (AUD-1) sin llamar a "
     "`sin_indice()`: con el índice ilegible AUD-1 sale N/A y el gate pasa de 1 a 0. "
-    "Anotado el 2026-11-25; se arregla con el resto de los falsos verdes de `j12`.",
+    "Anotado el 2026-11-25. Desde el 2026-12-27 MAQ-2 ya no se emite con el índice ilegible "
+    "(va a `no_evaluado`); pasar `j12` entero a SIN_EVALUAR pone rojo a quien hoy pasa y "
+    "espera a la próxima mayor.",
 }
 
 # Un CSS con los tres defectos de j13 y un archivo de 1200 líneas: si un juez

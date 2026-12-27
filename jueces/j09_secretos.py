@@ -58,16 +58,10 @@ REGLA = "G8-4"
 # Estar en la allowlist exime de la regla "no versionar .env", NO del escaneo
 # de contenido. Un `.env.example` con un secreto real dentro sigue siendo un
 # incidente, y de hecho es la forma más habitual de filtrar uno.
-PERMITIDOS_ENV = {
-    ".env.example",
-    ".env.sample",
-    ".env.template",
-    ".env.dist",
-    ".env.dev.example",
-    ".env.local.example",
-    ".env.prod.example",
-}
-SUFIJOS_PERMITIDOS = (".env.example", ".env.sample", ".env.template")
+#
+# Un patrón y no una lista: hasta el 2026-12-27 eran siete nombres, y un
+# `.env.staging.example` —que j08 da por bueno— BLOQUEABA como `.env` versionado.
+EJEMPLO_ENV = re.compile(r"^\.env(\.[\w-]+)*\.(example|sample|template|dist)$")
 
 # Vite lee estos según el modo; van versionados por diseño. El SUFIJO DE MODO es
 # obligatorio: hasta el 2026-11-21 era opcional y un `frontend/.env` a secas —el
@@ -207,7 +201,18 @@ B64_LARGO = re.compile(r"^[A-Za-z0-9_\-+/]{32,}={0,2}$")
 # `v1:<base64url>` — el formato literal de RUT_HMAC_SECRETS.
 VERSIONADO = re.compile(r"^v\d+:[A-Za-z0-9_\-+/]{20,}={0,2}$")
 
-CLAVE_PRIVADA = re.compile(r"-----BEGIN (RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KEY-----")
+CLAVE_PRIVADA = re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
+
+# ── LO QUE SE VE DESDE EL 2026-12-27 SÓLO AVISA ──────────────────────────────
+#
+# Una auditoría encontró secretos que pasaban en verde: las formas de aquí abajo, las
+# líneas largas y las carpetas que se saltaban por error (`src/rebuild/`). Bloquearlas
+# pondría rojo a un repositorio hoy verde, y eso es mayor nueva (docs/VERSIONADO.md):
+# AVISAN con el mismo código, y lo que ya bloqueaba sigue bloqueando.
+#
+# El encabezado de PGP termina en `BLOCK`: la alternativa `PGP ` que llevaba la
+# expresión de arriba no casaba nunca con una clave real.
+CLAVE_PRIVADA_AVISO = re.compile(r"-----BEGIN (ENCRYPTED |PGP )?PRIVATE KEY( BLOCK)?-----")
 
 # Credencial embebida en un DSN: postgres://<usuario>:<clave>@<host>
 #
@@ -215,12 +220,20 @@ CLAVE_PRIVADA = re.compile(r"-----BEGIN (RSA |EC |OPENSSH |PGP |DSA )?PRIVATE KE
 # válido y el propio juez la marca como hallazgo al correr sobre este repo. Pasó
 # en el primer CI verde. Documentar un patrón con un ejemplo que el detector
 # reconoce es la forma más rápida de aprender a suprimirlo.
+#
+# Ni usuario ni clave cruzan una comilla (2026-12-27): `["http://web:5173","a@b.cl"]`
+# se leía como el usuario `web` con una clave que terminaba en el correo.
 DSN_CON_CLAVE = re.compile(
     r"\b(postgres(?:ql)?|mysql|mongodb|redis|amqp|https?)(?:\+\w+)?://"
-    r"(?P<usuario>[^:/\s@]{1,64}):(?P<clave>[^@/\s]{1,128})@"
+    r"(?P<usuario>[^:/\s@\"'`]{0,64}):(?P<clave>[^@/\s\"'`]{1,128})@"
     r"(?P<host>[^/\s:?]{1,128})",
     re.IGNORECASE,
 )
+# `%40` es una arroba dentro de una clave real, no una interpolación como `%s`.
+PORCENTAJE = re.compile(r"%[0-9A-Fa-f]{2}")
+# `user:password@host` de la documentación: usuario Y clave genéricos a la vez.
+USUARIO_GENERICO = re.compile(r"^(user|usuario|username)$", re.IGNORECASE)
+CLAVE_GENERICA = re.compile(r"^(pass|password|clave|contrase[nñ]a)$", re.IGNORECASE)
 
 # Interpolación: f-string de Python, plantilla de shell o de compose, formato JS.
 #   f"postgresql://{DATABASE_USER}:{DATABASE_PASSWORD}@{DATABASE_HOST}..."
@@ -238,6 +251,23 @@ ASIGNACION = re.compile(
         (?P<valor>"[^"\n]{0,512}"|'[^'\n]{0,512}'|[^\s\#,;)}\]]{1,512})""",
     re.VERBOSE,
 )
+# Las formas que `ASIGNACION` no ve: `X: str = "..."`, `{"x": "..."}`,
+# `environ["X"] = "..."` y `getenv("X", "...")`. Sólo avisan, y el valor lleva
+# un dígito y no empieza por `demo-`: 32 caracteres al azar casi siempre tienen uno, y un
+# valor de demostración en palabras no es un secreto (calibración del 2026-12-27).
+AL_AZAR = re.compile(r"""^["'](?!demo[-_])[^"']*\d""", re.IGNORECASE)
+ASIGNACION_AVISO = re.compile(
+    r"""(?P<lee>(?:getenv|environ\.get)\(\s*["'])?(?P<clave>[A-Za-z_][A-Za-z0-9_]{2,60})
+        (?:["']\]?\s*[:=]|(?(lee)["']\s*,|(?!))|\s*:\s*[\w\[\]|\ .]{1,80}=)\s*
+        (?P<valor>"[^"\n]{1,512}"|'[^'\n]{1,512}')""",
+    re.VERBOSE,
+)
+# Una línea de `.env` entera, también comentada: el valor puede llevar símbolos.
+LINEA_ENV = re.compile(
+    r"^\s*(?:#\s*)?(?:export\s+)?(?P<clave>[A-Za-z_]\w{2,60})="
+    r"(?P<valor>\"[^\"]*\"|'[^']*'|\S+)\s*(?:#.*)?$"
+)
+CON_SIMBOLOS = re.compile(r"^[^\s(){}<>\[\]\"'`]{8,}$")
 
 
 def entropia(s: str) -> float:
@@ -306,19 +336,29 @@ def parece_secreto(clave: str, valor: str, *, en_env: bool) -> bool:
     return False
 
 
+def secreto_con_simbolos(clave: str, valor: str) -> bool:
+    """En un `.env`, una contraseña con `#`, `!` o `$`: `LITERAL_CREDENCIAL` no los admite."""
+    v = valor.strip("\"'")
+    if REFERENCIA.match(v) or PLACEHOLDER.search(v) or not CON_SIMBOLOS.match(v):
+        return False
+    return bool(CLAVES_SECRETAS.search(clave)) and not SUFIJOS_INOCENTES.search(clave)
+
+
 # --------------------------------------------------------------------------
 # Comprobaciones
 # --------------------------------------------------------------------------
 
 
-def escaneable(repo: Repo, ruta: str) -> bool:
-    if any(d in ruta for d in DIRECTORIOS_RUIDO):
+def escaneable(repo: Repo, ruta: str, grandes: list[str]) -> bool:
+    """¿Se lee este archivo? El que se salta por tamaño queda anotado en `grandes`."""
+    if any(f"/{d}" in f"/{ruta}" for d in DIRECTORIOS_RUIDO):
         return False
     p = Path(ruta)
     if p.name in NOMBRES_RUIDO or p.suffix.lower() in EXTENSIONES_BINARIAS:
         return False
     try:
         if repo.ruta(ruta).stat().st_size > TOPE_BYTES:
+            grandes.append(ruta)
             return False
     except OSError:
         return False
@@ -327,7 +367,7 @@ def escaneable(repo: Repo, ruta: str) -> bool:
 
 def env_permitido(ruta: str) -> bool:
     nombre = Path(ruta).name
-    return nombre in PERMITIDOS_ENV or nombre.endswith(SUFIJOS_PERMITIDOS) or bool(VITE.match(ruta))
+    return bool(EJEMPLO_ENV.match(nombre) or VITE.match(ruta))
 
 
 def comprobar_env_versionados(repo: Repo, r: Resultado) -> None:
@@ -369,44 +409,63 @@ def comprobar_contenido(repo: Repo, r: Resultado) -> int:
     salta por binario, por ruido o por tamaño.
     """
     escaneados = 0
+    grandes: list[str] = []
     for ruta in repo.versionados():
-        if not escaneable(repo, ruta):
+        if not escaneable(repo, ruta, grandes):
             continue
         texto = repo.texto(ruta)
         if texto is None or chr(0) in texto[:8192]:
             continue
         escaneados += 1
         _escanear(r, ruta, texto)
+    if grandes:
+        # Hasta el 2026-12-27 se saltaban sin decirlo: un volcado `.sql` salía «OK».
+        r.no_evaluado.append(
+            f"{len(grandes)} archivo(s) de más de {TOPE_BYTES // 1024} KB sin escanear: "
+            + ", ".join(grandes[:5])
+            + (" …" if len(grandes) > 5 else "")
+        )
     return escaneados
+
+
+def _anota(r: Resultado, avisa: bool, **datos: object) -> None:
+    """Dos llamadas explícitas: `test_reglas_citadas` las lee del AST (como en j14)."""
+    if avisa:
+        r.avisa(REGLA, **datos)  # type: ignore[arg-type]
+    else:
+        r.bloquea(REGLA, **datos)  # type: ignore[arg-type]
 
 
 def _escanear(r: Resultado, ruta: str, texto: str) -> None:
     nombre = Path(ruta).name
     en_env = nombre == ".env" or nombre.startswith(".env.")
     es_prueba = bool(ES_PRUEBA.search(ruta)) and not en_env
+    # `src/rebuild/x.py` contiene «build/» y hasta el 2026-12-27 no se escaneaba.
+    nuevo = any(d in ruta for d in DIRECTORIOS_RUIDO)
     lineas = texto.splitlines()
     for i, linea in enumerate(lineas):
-        if len(linea) > 2048:
+        larga = len(linea) > 2048  # un JSON de una sola línea también lleva claves
+        bloquea = bool(CLAVE_PRIVADA.search(linea))
+        if bloquea or CLAVE_PRIVADA_AVISO.search(linea):
+            _clave_privada(r, ruta, lineas, i, nuevo or larga or not bloquea)
             continue
-        if CLAVE_PRIVADA.search(linea):
-            _clave_privada(r, ruta, lineas, i)
+        if es_prueba or larga:
             continue
-        if es_prueba:
-            continue
-        _dsn_con_clave(r, ruta, lineas, i)
-        _asignaciones(r, ruta, lineas, i, en_env)
+        _dsn_con_clave(r, ruta, lineas, i, nuevo)
+        _asignaciones(r, ruta, lineas, i, (en_env, nuevo))
 
 
-def _clave_privada(r: Resultado, ruta: str, lineas: list[str], i: int) -> None:
+def _clave_privada(r: Resultado, ruta: str, lineas: list[str], i: int, avisa: bool) -> None:
     motivo = suprimido(lineas, i, REGLA)
     if motivo:
         r.supresiones.append(f"{ruta}:{i + 1} clave privada — {motivo}")
         return
-    r.bloquea(
-        REGLA,
-        ruta,
-        "bloque de clave privada versionado",
-        "la clave sirve para suplantar al servicio; rotarla "
+    _anota(
+        r,
+        avisa,
+        archivo=ruta,
+        mensaje="bloque de clave privada versionado",
+        manifestacion="la clave sirve para suplantar al servicio; rotarla "
         "obliga a reconfigurar a cada consumidor",
         linea=i + 1,
         arreglo="retirar del historial y emitir un par nuevo",
@@ -417,7 +476,9 @@ def _es_credencial_de_dsn(m: re.Match[str]) -> bool:
     clave, usuario, host = m.group("clave", "usuario", "host")
     if REFERENCIA.match(clave) or PLACEHOLDER.search(clave):
         return False
-    if INTERPOLADO.search(clave) or INTERPOLADO.search(usuario):
+    if INTERPOLADO.search(PORCENTAJE.sub("", clave + usuario)):
+        return False
+    if USUARIO_GENERICO.match(usuario) and CLAVE_GENERICA.match(clave):
         return False
     # `coipo:coipo@localhost` en un .md es un ejemplo de la documentación, no una
     # credencial. Usuario igual a contraseña es la convención universal del dato de
@@ -425,7 +486,7 @@ def _es_credencial_de_dsn(m: re.Match[str]) -> bool:
     return not (HOSTS_DE_EJEMPLO.match(host) or clave == usuario)
 
 
-def _dsn_con_clave(r: Resultado, ruta: str, lineas: list[str], i: int) -> None:
+def _dsn_con_clave(r: Resultado, ruta: str, lineas: list[str], i: int, nuevo: bool) -> None:
     for m in DSN_CON_CLAVE.finditer(lineas[i]):
         if not _es_credencial_de_dsn(m):
             continue
@@ -433,11 +494,14 @@ def _dsn_con_clave(r: Resultado, ruta: str, lineas: list[str], i: int) -> None:
         if motivo:
             r.supresiones.append(f"{ruta}:{i + 1} DSN con credencial — {motivo}")
             continue
-        r.bloquea(
-            REGLA,
-            ruta,
-            f"credencial embebida en una URL de conexión (usuario '{m.group('usuario')}')",
-            "la contraseña de la base viaja en el código, en los logs de "
+        usuario = m.group("usuario")
+        # Sin usuario (`redis://:<clave>@`) o con `%40` no se veían: sólo avisan.
+        _anota(
+            r,
+            nuevo or not usuario or "%" in usuario + m.group("clave"),
+            archivo=ruta,
+            mensaje=f"credencial embebida en una URL de conexión (usuario '{usuario}')",
+            manifestacion="la contraseña de la base viaja en el código, en los logs de "
             "la aplicación y en cualquier traza que imprima la URL",
             linea=i + 1,
             arreglo="componer la URL desde las cinco variables "
@@ -446,20 +510,46 @@ def _dsn_con_clave(r: Resultado, ruta: str, lineas: list[str], i: int) -> None:
         )
 
 
-def _asignaciones(r: Resultado, ruta: str, lineas: list[str], i: int, en_env: bool) -> None:
-    for m in ASIGNACION.finditer(lineas[i]):
-        clave, valor = m.group("clave"), m.group("valor")
-        if not parece_secreto(clave, valor, en_env=en_env):
-            continue
+def _claves_con_secreto(linea: str, en_env: bool) -> list[tuple[str, bool]]:
+    """(clave, ¿sólo avisa?) de cada asignación de la línea que lleva un valor real."""
+    # Sin un nombre de clave secreta en la línea no hay nada que hallar (`parece_secreto` lo
+    # exige): descartarla antes cuesta la mitad que pasarle las tres expresiones.
+    if not (CLAVES_SECRETAS.search(linea) or CLAVES_IDENTIFICADOR.search(linea)):
+        return []
+    halladas = [
+        (m.group("clave"), False)
+        for m in ASIGNACION.finditer(linea)
+        if parece_secreto(m.group("clave"), m.group("valor"), en_env=en_env)
+    ]
+    vistas = {clave for clave, _ in halladas}
+    nuevas = [
+        m.group("clave")
+        for m in ASIGNACION_AVISO.finditer(linea)
+        if parece_secreto(m.group("clave"), m.group("valor"), en_env=False)
+        and AL_AZAR.match(m.group("valor"))
+    ]
+    m = LINEA_ENV.match(linea) if en_env else None
+    if m and secreto_con_simbolos(m.group("clave"), m.group("valor")):
+        nuevas.append(m.group("clave"))
+    return halladas + [(clave, True) for clave in dict.fromkeys(nuevas) if clave not in vistas]
+
+
+def _asignaciones(
+    r: Resultado, ruta: str, lineas: list[str], i: int, contexto: tuple[bool, bool]
+) -> None:
+    """`contexto` es (¿es un `.env`?, ¿archivo que antes no se escaneaba?)."""
+    en_env, nuevo = contexto
+    for clave, avisa in _claves_con_secreto(lineas[i], en_env):
         motivo = suprimido(lineas, i, REGLA)
         if motivo:
             r.supresiones.append(f"{ruta}:{i + 1} {clave} — {motivo}")
             continue
-        r.bloquea(
-            REGLA,
-            ruta,
-            f"'{clave}' parece llevar un valor real, no un placeholder",
-            "el secreto está publicado para todo el que tenga acceso al "
+        _anota(
+            r,
+            nuevo or avisa,
+            archivo=ruta,
+            mensaje=f"'{clave}' parece llevar un valor real, no un placeholder",
+            manifestacion="el secreto está publicado para todo el que tenga acceso al "
             "repositorio; si es el JWT_SECRET de la flota, permite firmar "
             "tokens de cualquier app de CONAF",
             linea=i + 1,

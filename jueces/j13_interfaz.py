@@ -139,6 +139,11 @@ TOKEN_COLOR = re.compile(
     r"(#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|color-mix\([^)]*\))"
 )
 
+# Cualquier declaración de custom property. En el tema oscuro redefinir es redefinir:
+# hasta el 2026-12-27 se exigía ahí un color literal, y `--tinta: var(--gris)`,
+# `--tinta: white` u `oklch(...)` BLOQUEABAN como «no se redefine».
+REDEFINE = re.compile(r"(--[a-zA-Z0-9_-]+)\s*:")
+
 # El bloque `:root` y los selectores de tema oscuro que la flota usa.
 #
 # Se corta en el PRIMER `}` y no en uno precedido de salto de línea. La primera
@@ -203,6 +208,32 @@ def _bloques_oscuros(texto: str) -> list[str]:
 
 HAY_MOVIMIENTO = re.compile(r"\b(?:transition|animation)(?:-[a-z]+)?\s*:")
 
+# ── Qué apaga un bloque `reduce` (2026-12-27) ─────────────────────────────────
+#
+# Se contaban declaraciones, y `.a, .b { transition: none }` —una, que apaga dos— salía
+# «apaga 1 de 2» y BLOQUEABA; igual `transition: none` contra una transición escrita en
+# `transition-property` y `transition-duration`. Se compara por (selector, familia).
+REGLA_CSS = re.compile(r"([^{}]*)\{([^{}]*)\}")
+DECLARA_MOVIMIENTO = re.compile(r"\b(transition|animation)(-[a-z]+)?\s*:\s*([^;}]*)")
+# `none`, o una duración imperceptible: `0s`, `0ms`, `.01ms`, `1ms`, `.001s`.
+VALOR_APAGADO = re.compile(r"\bnone\b|(?<![\d.])(?:0m?s|0?\.\d+ms|1ms|0?\.0\d*s)\b")
+
+
+def _movimientos(texto: str) -> list[tuple[frozenset[tuple[str, str]], bool]]:
+    """({(selector, familia)}, ¿apaga?) de cada declaración de movimiento del texto."""
+    salida = []
+    for prologo, cuerpo in REGLA_CSS.findall(texto):
+        selectores = [" ".join(x.split()) for x in prologo.split(";")[-1].split(",")]
+        for familia, _propiedad, valor in DECLARA_MOVIMIENTO.findall(cuerpo):
+            objetivo = frozenset((x, familia) for x in selectores)
+            salida.append((objetivo, bool(VALOR_APAGADO.search(valor))))
+    return salida
+
+
+def _se_mueve(texto: str) -> bool:
+    """¿Declara algún movimiento que no sea `none`? `.a { transition: none }` no mueve."""
+    return any(valor.split() != ["none"] for _f, _p, valor in DECLARA_MOVIMIENTO.findall(texto))
+
 
 def _hojas(repo: Repo) -> list[str]:
     """Las hojas de estilo VERSIONADAS que son del proyecto, no de una dependencia.
@@ -257,6 +288,33 @@ def comprobar_foco(repo: Repo, r: Resultado, hojas: list[str]) -> None:
                 "en vez de apagar el contorno sin reemplazo",
             )
             break  # uno por archivo: el defecto es del archivo, no de la línea
+        else:
+            _contorno_partido(r, ruta, texto, originales)
+
+
+def _contorno_partido(r: Resultado, ruta: str, texto: str, originales: list[str]) -> None:
+    """UI-9 en `outline: none` sin `;`, con la llave en la línea siguiente.
+
+    Se buscaba línea a línea y no se veía. AVISA y no bloquea (2026-12-27): ponerlo rojo
+    cambiaría el veredicto de lo que hoy está verde (docs/VERSIONADO.md)."""
+    for m in SIN_CONTORNO.finditer(texto):
+        if "\n" not in m.group(0):
+            continue  # ya la vio la búsqueda por líneas
+        n = texto.count("\n", 0, m.start())
+        if motivo := suprimido(originales, n, "UI-9"):
+            r.supresiones.append(f"{ruta}:{n + 1} outline suprimido — {motivo}")
+            continue
+        r.avisa(
+            "UI-9",
+            ruta,
+            "quita el contorno del foco y este archivo no declara ningún "
+            "`:focus-visible` que lo sustituya",
+            "quien navega con teclado deja de ver dónde está: el foco existe pero es invisible",
+            linea=n + 1,
+            arreglo="declarar un `:focus-visible` con el token del estándar "
+            "—`outline: var(--foco-ancho) solid var(--foco-color)`—",
+        )
+        return
 
 
 def comprobar_tema_oscuro(repo: Repo, r: Resultado, hojas: list[str]) -> None:
@@ -343,8 +401,7 @@ def _huerfanos_por_hoja(repo: Repo, r: Resultado, con_tema: list[tuple[str, str]
 
         redefinidos = set()
         for bloque in _bloques_oscuros(texto):
-            for nombre, _valor in TOKEN_COLOR.findall(bloque):
-                redefinidos.add(nombre)
+            redefinidos |= set(REDEFINE.findall(bloque))
 
         usados = set(USO_QUE_EXIGE_CONTRASTE.findall(texto))
         huerfanos = sorted(t for t in en_raiz if t in usados and t not in redefinidos)
@@ -462,7 +519,7 @@ def comprobar_movimiento_reducido(repo: Repo, r: Resultado, hojas: list[str]) ->
         if texto and HAY_MOVIMIENTO.search(texto):
             con_movimiento.append((ruta, texto))
 
-    if not con_movimiento:
+    if not any(_se_mueve(texto) for _ruta, texto in con_movimiento):
         return
 
     r.comprobo("movimiento reducido: existe y no es selectivo")
@@ -472,6 +529,13 @@ def comprobar_movimiento_reducido(repo: Repo, r: Resultado, hojas: list[str]) ->
     ruta_principal = max(con_movimiento, key=lambda p: len(HAY_MOVIMIENTO.findall(p[1])))[0]
 
     if not completo:
+        texto = next(t for ruta, t in con_movimiento if ruta == ruta_principal)
+        n = texto.count("\n", 0, HAY_MOVIMIENTO.search(texto).start())  # type: ignore[union-attr]
+        # Se suprime en la primera declaración de movimiento de esa hoja: hasta el
+        # 2026-12-27 esta rama era la única del juez que no leía el marcador.
+        if motivo := suprimido((repo.texto(ruta_principal) or "").splitlines(), n, "UI-15"):
+            r.supresiones.append(f"{ruta_principal}:{n + 1} sin movimiento reducido — {motivo}")
+            return
         r.bloquea(
             "UI-15",
             ruta_principal,
@@ -484,6 +548,7 @@ def comprobar_movimiento_reducido(repo: Repo, r: Resultado, hojas: list[str]) ->
             arreglo="un bloque `@media (prefers-reduced-motion: reduce)` con "
             "selector universal que baje `transition-duration` y "
             "`animation-duration` a `.01ms !important`",
+            linea=n + 1,
         )
         return
 
@@ -502,6 +567,44 @@ def comprobar_movimiento_reducido(repo: Repo, r: Resultado, hojas: list[str]) ->
 
     for ruta, texto in con_movimiento:
         _bloque_selectivo(repo, r, ruta, texto)
+    _hojas_sin_reducir(repo, r, con_movimiento)
+
+
+def _hojas_sin_reducir(repo: Repo, r: Resultado, hojas: list[tuple[str, str]]) -> None:
+    """UI-15 en una hoja que mueve y no tiene bloque `reduce`, si otra tampoco la cubre.
+
+    `_bloque_selectivo` sólo mira las hojas CON bloque. AVISA (2026-12-27): bloquearlo es
+    mayor nueva. Un `reduce` que redefine una custom property (`--dur: 0ms`) puede apagar
+    cualquier cosa desde lejos: ahí no se dictamina."""
+    cuerpos = [cuerpo for _ruta, texto in hojas for _m, cuerpo in _bloques_reduce(texto)]
+    if any(REDEFINE.search(cuerpo) for cuerpo in cuerpos):
+        return
+    quietos = {par for cuerpo in cuerpos for par in _apagados(cuerpo)}
+    for ruta, texto in hojas:
+        if _bloques_reduce(texto):
+            continue
+        movimientos = _movimientos(_fuera_de_movimiento_reducido(texto))
+        vivas = sum(1 for pares, apaga in movimientos if not apaga and not pares <= quietos)
+        if not vivas:
+            continue
+        n = texto.count("\n", 0, HAY_MOVIMIENTO.search(texto).start())  # type: ignore[union-attr]
+        if motivo := suprimido((repo.texto(ruta) or "").splitlines(), n, "UI-15"):
+            r.supresiones.append(f"{ruta}:{n + 1} sin movimiento reducido — {motivo}")
+            continue
+        r.avisa(
+            "UI-15",
+            ruta,
+            f"{vivas} declaración(es) de movimiento de esta hoja no las apaga ningún bloque "
+            "`prefers-reduced-motion: reduce` del repositorio",
+            "quien pidió reducir el movimiento sigue recibiendo el de esta hoja",
+            linea=n + 1,
+            arreglo="un bloque `reduce` con el selector universal `*, *::before, *::after`",
+        )
+
+
+def _apagados(cuerpo: str) -> set[tuple[str, str]]:
+    """Los (selector, familia) que un bloque `reduce` deja quietos."""
+    return {par for pares, apaga in _movimientos(cuerpo.lstrip("{")) if apaga for par in pares}
 
 
 def _bloque_selectivo(repo: Repo, r: Resultado, ruta: str, texto: str) -> None:
@@ -511,12 +614,22 @@ def _bloque_selectivo(repo: Repo, r: Resultado, ruta: str, texto: str) -> None:
         return
     m = bloques[0][0]
 
-    propios = len(HAY_MOVIMIENTO.findall(_fuera_de_movimiento_reducido(texto)))
+    fuera = _fuera_de_movimiento_reducido(texto)
+    propios = len(HAY_MOVIMIENTO.findall(fuera))
     apagados = sum(
         len(re.findall(r"[{;]\s*(?:transition|animation)[^;}]*", cuerpo)) for _m, cuerpo in bloques
     )
     if apagados >= propios:
         return
+    movimientos = _movimientos(fuera)
+    if len(movimientos) == propios:
+        # Sólo si se leyeron TODAS: con reglas anidadas alguna se escapa, y entonces manda
+        # la cuenta de arriba.
+        quietos = {par for _m, c in bloques for par in _apagados(c)}
+        vivas = [pares for pares, apaga in movimientos if not apaga and not pares <= quietos]
+        if not vivas:
+            return
+        apagados = propios - len(vivas)
 
     lineas = (repo.texto(ruta) or "").splitlines()  # con comentarios: ahí van las supresiones
     n = texto[: m.start()].count("\n")

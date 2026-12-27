@@ -30,7 +30,14 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
-from comun import Repo, Resultado, Severidad, informar  # noqa: E402
+from comun import (  # noqa: E402
+    Repo,
+    Resultado,
+    Severidad,
+    anotacion,
+    informar,
+    salida_tolerante,
+)
 
 PATRON_JUEZ = re.compile(r"^j(\d{2})_[a-z_]+\.py$")
 
@@ -127,7 +134,8 @@ def resumen_markdown(resultados: list[Resultado], *, modo: str, repo: str) -> st
             "## No aplica",
             "",
             "El `[N/A]` de la Guía 8: se miró y aquí no corresponde. Lo "
-            "declara el juez desde la evidencia, nunca el repositorio.",
+            "declara el juez desde la evidencia. La única puerta que abre el "
+            "repositorio es `adopta:` en `.semilla`, y se cuenta como supresión.",
             "",
         ]
         lineas += [f"- `{j}` — {n}" for j, n in n_a]
@@ -156,7 +164,7 @@ def _argumentos() -> argparse.Namespace:
 
 
 def _avisar(aviso: str, en_github: bool) -> None:
-    print(f"::error::{aviso}" if en_github else f"[jueces] {aviso}")
+    print(anotacion("error", aviso) if en_github else f"[jueces] {aviso}")
 
 
 def _modulos(perfil: str, solo: list[str], en_github: bool) -> list[tuple[str, object]] | None:
@@ -374,6 +382,7 @@ def _codigo_de_salida(
 
 def main() -> int:
     args = _argumentos()
+    salida_tolerante()
     solo = [x for x in re.split(r"[,\s]+", args.jueces) if x]
 
     # Centinela en las salidas del job ANTES de correr nada: si este script muere

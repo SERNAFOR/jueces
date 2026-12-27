@@ -387,12 +387,9 @@ def _mirado(repo: Repo, r: Resultado, marcador: str, texto: str) -> None:
         return
     siembra = leer_siembra(marcador, VIGENCIA_MIRADO, CAPA)
     nuevo = siembra.nuevo
-    contexto = (
-        f"sembrado el {siembra.fecha}, con la regla vigente desde el {VIGENCIA_MIRADO}"
-        if nuevo
-        else f"regla del {VIGENCIA_MIRADO}, anterior a esta aplicación o "
-        "sin `semilla` adoptada: sólo aviso"
-    )
+    # El texto común de `Siembra`, como FAB-8: el propio decía «regla anterior a esta
+    # aplicación» justo cuando la regla era posterior (2026-12-27).
+    contexto = siembra.contexto(CAPA, MARCADOR)
     m = MIRADO.search(texto)
     valor = m.group("valor").strip() if m else ""
     if not (m and len(valor) >= 12 and not PENDIENTE.search(valor)):
@@ -405,11 +402,7 @@ def _mirado(repo: Repo, r: Resultado, marcador: str, texto: str) -> None:
 def _mirado_negado(r: Resultado, marcador: str, texto: str, m: re.Match[str], valor: str) -> None:
     """FAB-9: el `mirado:` está, pero declara que la interfaz NO se miró."""
     siembra = leer_siembra(marcador, VIGENCIA_MIRADO_NEGADO, CAPA)
-    contexto = (
-        f"sembrado el {siembra.fecha}, con esta lectura vigente desde el {VIGENCIA_MIRADO_NEGADO}"
-        if siembra.nuevo
-        else f"lectura del {VIGENCIA_MIRADO_NEGADO}, posterior a esta aplicación: sólo aviso"
-    )
+    contexto = siembra.contexto(CAPA, MARCADOR)
     datos = dict(
         archivo=CONSTRUCCION,
         linea=texto.count("\n", 0, m.start()) + 1,

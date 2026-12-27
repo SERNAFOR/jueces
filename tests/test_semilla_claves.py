@@ -14,7 +14,14 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RAIZ / "jueces"))
-from comun_semilla import leer_adopcion, leer_ajeno, leer_clave, leer_fabrica, leer_maqueta  # noqa: E402
+from comun_semilla import (  # noqa: E402
+    leer_adopcion,
+    leer_ajeno,
+    leer_clave,
+    leer_fabrica,
+    leer_maqueta,
+    leer_siembra,
+)
 
 
 class PruebaAjeno(unittest.TestCase):
@@ -36,6 +43,14 @@ class PruebaAjeno(unittest.TestCase):
 
     def test_la_raiz_no_se_puede_declarar_ajena(self):
         self.assertEqual([], leer_ajeno("ajeno: /, ./\n"))
+        self.assertEqual([], leer_ajeno("ajeno: ., **, ./*\n"))
+
+    def test_se_normaliza_a_la_forma_de_git(self):
+        """`./x`, `/x/` y `x/**` no casaban con ninguna ruta de `git ls-files` (2026-12-27)."""
+        for escrita in ("./libs/visor", "/libs/visor/", "libs/visor/**", "libs/visor/*"):
+            with self.subTest(escrita=escrita):
+                self.assertEqual(["libs/visor/"], leer_ajeno(f"ajeno: {escrita}\n"))
+        self.assertEqual([".github/x/", "../y/"], leer_ajeno("ajeno: .github/x, ../y\n"))
 
 
 class PruebaMaqueta(unittest.TestCase):
@@ -71,6 +86,18 @@ class PruebaFabrica(unittest.TestCase):
         for texto in ("fabrica: 2026-11-3\n", "fabrica: 2026-1-22\n", "fabrica: 26-11-22\n"):
             with self.subTest(texto=texto):
                 self.assertIsNone(leer_fabrica(texto))
+
+    def test_mal_escrita_no_es_lo_mismo_que_ausente(self):
+        """Un error de tecleo relaja la severidad: se dice con la línea, no «sin `fabrica:`»."""
+        for texto in ("fabrica: 30/11/2026\n", "fabrica:\n"):
+            with self.subTest(texto=texto):
+                mala = leer_siembra(texto, "2026-11-30")
+                self.assertFalse(mala.nuevo)
+                self.assertIn(f"«{texto.strip()}»", mala.contexto())
+                self.assertEqual(1, len(mala.nota_ilegible()))
+        ausente = leer_siembra("version: 1\n", "2026-11-30")
+        self.assertIn("sin `fabrica:`", ausente.contexto())
+        self.assertEqual([], ausente.nota_ilegible())
 
 
 class PruebaLeerClave(unittest.TestCase):

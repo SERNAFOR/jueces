@@ -68,6 +68,7 @@ from comun import (  # noqa: E402
     _sin_comentario,
     carga_yaml,
     ejecutar,
+    numero_de_linea,
     sin_indice,
     suprimido,
 )
@@ -123,20 +124,25 @@ def _modulos_con_salud(repo: Repo) -> list[tuple[str, str]]:
 
 
 def _handler(candidatos: list[tuple[str, str]], r: Resultado):
-    """(ruta, texto, árbol, función) del módulo donde está la función decorada, o None.
+    """(ruta, texto, árbol, función, ¿por `path=`?) del módulo con la función, o None.
 
     Si no está en ninguno, lo dice en `no_evaluado`: un módulo que no compila y el
     primero que nombra `/health` sin la función, como antes."""
     errores, sin_funcion = [], []
+    por_palabra = None
     for ruta, texto in candidatos:
         try:
             arbol = ast.parse(texto)
-        except SyntaxError as e:
+        except (SyntaxError, ValueError) as e:  # ValueError: bytes nulos en Python 3.10
             errores.append(f"{ruta}: no se pudo parsear ({e}). El /health no se verificó.")
             continue
         if (fn := _funcion_de_salud(arbol)) is not None:
-            return ruta, texto, arbol, fn
+            return ruta, texto, arbol, fn, False
+        if por_palabra is None and (fn := _funcion_de_salud(arbol, por_palabra=True)):
+            por_palabra = (ruta, texto, arbol, fn, True)
         sin_funcion.append(ruta)
+    if por_palabra is not None:
+        return por_palabra
     r.no_evaluado.extend(errores)
     if sin_funcion:
         r.no_evaluado.append(
@@ -146,8 +152,10 @@ def _handler(candidatos: list[tuple[str, str]], r: Resultado):
     return None
 
 
-def _funcion_de_salud(arbol: ast.Module) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
-    """La función decorada con una ruta `/health`.
+def _funcion_de_salud(
+    arbol: ast.Module, *, por_palabra: bool = False
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    """La función decorada con una ruta `/health`; `por_palabra`, la que la da en `path=`.
 
     Se parsea con `ast` y no se busca por nombre: una función puede llamarse
     `salud`, `health` o `estado`, y lo que la define es su decorador.
@@ -158,7 +166,8 @@ def _funcion_de_salud(arbol: ast.Module) -> ast.FunctionDef | ast.AsyncFunctionD
         for dec in nodo.decorator_list:
             if not isinstance(dec, ast.Call):
                 continue
-            for arg in dec.args:
+            por_nombre = [k.value for k in dec.keywords if k.arg == "path"]
+            for arg in por_nombre if por_palabra else dec.args:
                 if (
                     isinstance(arg, ast.Constant)
                     and isinstance(arg.value, str)
@@ -185,6 +194,11 @@ NO_ES_NGINX_INTERNO = re.compile(
     r"(^|/)(tests?|__tests__|spec|fixtures|nginx-host|node_modules|dist|build)(/|$)"
 )
 LOCATION_SALUD = re.compile(r"\blocation\s+(?:=\s*)?/health/?\s*\{")
+# `location ^~ /health` y `location ~ ^/health$` también lo sirven: hasta el 2026-12-27
+# no se veían y BLOQUEABAN por «no se encontró ningún endpoint».
+LOCATION_SALUD_OTRAS = re.compile(
+    r"\blocation\s+(?:\^~\s*/health/?|~\*?\s*\"?\^/health(?:/\?|/)?\$\"?)\s*\{"
+)
 RETORNO = re.compile(r"\breturn\s+(\d{3})\b")
 AUTH_NGINX = re.compile(r"\b(?:auth_request\s|auth_basic\s+(?!off\b))")
 
@@ -201,8 +215,8 @@ def _cuerpo_entre_llaves(texto: str, llave: int) -> str:
     return texto[llave + 1 :]
 
 
-def _nginx_con_salud(repo: Repo) -> tuple[str, int, str] | None:
-    """(ruta, línea, cuerpo) del primer `location /health` del nginx interno, o None."""
+def _nginx_con_salud(repo: Repo, location: re.Pattern[str]) -> tuple[str, int, str] | None:
+    """(ruta, línea, cuerpo) del primer `location` de `/health` del nginx interno, o None."""
     for ruta in repo.versionados():
         if not NGINX_INTERNO.search(ruta) or NO_ES_NGINX_INTERNO.search(ruta):
             continue
@@ -210,7 +224,7 @@ def _nginx_con_salud(repo: Repo) -> tuple[str, int, str] | None:
         limpio = "\n".join(
             _sin_comentario(linea) for linea in (repo.texto(ruta) or "").splitlines()
         )
-        m = LOCATION_SALUD.search(limpio)
+        m = location.search(limpio)
         if m:
             return (
                 ruta,
@@ -264,49 +278,61 @@ def _suprimido_en_compose(repo: Repo, regla: str) -> str | None:
     return None
 
 
+def _sin_python(repo: Repo, r: Resultado) -> None:
+    """Ningún módulo Python nombra `/health`: queda el nginx interno, o el hallazgo."""
+    if (nginx := _nginx_con_salud(repo, LOCATION_SALUD)) is not None:
+        _comprobar_nginx(*nginx, r)
+        return
+    if repo.compose() is None:
+        # Como j01 y j06: sin compose el pipeline de la flota no despliega este
+        # repositorio y no hay smoke test que pida /health. Se dice, no se
+        # bloquea; en perfil `aplicacion` el gate sale 1 igual por SIN_EVALUAR.
+        r.no_evaluado.append(
+            "sin compose en la raíz y sin ningún `/health` (ni en Python ni en el nginx "
+            "interno): el pipeline no despliega este repositorio, así que no se exige"
+        )
+        return
+    if motivo := _suprimido_en_compose(repo, "G8-9"):
+        r.supresiones.append(f"no se encontró ningún endpoint `/health` — {motivo}")
+        return
+    # Al final a propósito: aquí el repositorio ya salía rojo, así que juzgar estas
+    # formas no puede empeorar el veredicto de nadie.
+    if (nginx := _nginx_con_salud(repo, LOCATION_SALUD_OTRAS)) is not None:
+        _comprobar_nginx(*nginx, r)
+        return
+    r.bloquea(
+        "G8-9",
+        "",
+        "no se encontró ningún endpoint `/health`",
+        "el smoke test del despliegue hace `curl -sf http://127.0.0.1:$APP_PORT/health` "
+        "y es lo ÚNICO que verifica que la aplicación quedó viva; sin ese endpoint el "
+        "despliegue falla siempre, o peor, nadie sabe si funcionó",
+        arreglo="exponer GET /health devolviendo 200 con un JSON simple, sin "
+        "autenticación y sin redirecciones (Guía 8, punto 9), en el backend o en "
+        "el nginx interno (`location = /health { return 200 ...; }`). Si de "
+        "verdad no aplica, `coipo-jueces:ignorar(G8-9) <motivo>` en el compose: "
+        "se cuenta y se publica",
+    )
+
+
 def comprobar_endpoint(repo: Repo, r: Resultado) -> None:
     candidatos = _modulos_con_salud(repo)
     if not candidatos:
-        if (nginx := _nginx_con_salud(repo)) is not None:
-            _comprobar_nginx(*nginx, r)
-            return
-        if repo.compose() is None:
-            # Como j01 y j06: sin compose el pipeline de la flota no despliega este
-            # repositorio y no hay smoke test que pida /health. Se dice, no se
-            # bloquea; en perfil `aplicacion` el gate sale 1 igual por SIN_EVALUAR.
-            r.no_evaluado.append(
-                "sin compose en la raíz y sin ningún `/health` (ni en Python ni en el nginx "
-                "interno): el pipeline no despliega este repositorio, así que no se exige"
-            )
-            return
-        if motivo := _suprimido_en_compose(repo, "G8-9"):
-            r.supresiones.append(f"no se encontró ningún endpoint `/health` — {motivo}")
-            return
-        r.bloquea(
-            "G8-9",
-            "",
-            "no se encontró ningún endpoint `/health`",
-            "el smoke test del despliegue hace `curl -sf http://127.0.0.1:$APP_PORT/health` "
-            "y es lo ÚNICO que verifica que la aplicación quedó viva; sin ese endpoint el "
-            "despliegue falla siempre, o peor, nadie sabe si funcionó",
-            arreglo="exponer GET /health devolviendo 200 con un JSON simple, sin "
-            "autenticación y sin redirecciones (Guía 8, punto 9), en el backend o en "
-            "el nginx interno (`location = /health { return 200 ...; }`). Si de "
-            "verdad no aplica, `coipo-jueces:ignorar(G8-9) <motivo>` en el compose: "
-            "se cuenta y se publica",
-        )
+        _sin_python(repo, r)
         return
 
     hallado = _handler(candidatos, r)
     if hallado is None:
         return
-    ruta, texto, arbol, fn = hallado
+    # `@router.get(path="/health")` se ve desde el 2026-12-27; antes quedaba «no evaluado».
+    # Lo que se encuentre ahí AVISA: bloquearlo es mayor nueva (docs/VERSIONADO.md).
+    ruta, texto, arbol, fn, solo_avisa = hallado
     # Se registra cuando hay una función que juzgar, no antes de parsear.
     r.comprobo(f"endpoint /health ({ruta})")
     lineas = texto.splitlines()
 
-    _comprobar_sin_auth(fn, arbol, ruta, lineas, r)
-    _comprobar_sql_crudo(fn, ruta, texto, lineas, r)
+    _comprobar_sin_auth(fn, arbol, ruta, lineas, r, solo_avisa)
+    _comprobar_sql_crudo(fn, ruta, texto, r, solo_avisa)
     _comprobar_except_mudo(fn, ruta, lineas, r, repo)
     _comprobar_identidad(fn, arbol, ruta, lineas, r)
 
@@ -329,8 +355,18 @@ def _dependencias(llamada: ast.AST) -> str:
     return " ".join(ast.unparse(k.value) for k in llamada.keywords if k.arg == "dependencies")
 
 
-def _router_de(dec: ast.AST, arbol: ast.Module) -> ast.AST | None:
-    """El `APIRouter(...)`/`FastAPI(...)` asignado al objeto del decorador (`router.get`)."""
+def _anota(r: Resultado, avisa: bool, **datos: object) -> None:
+    """Dos llamadas explícitas: `test_reglas_citadas` las lee del AST (como en j14)."""
+    if avisa:
+        r.avisa("G8-9", **datos)  # type: ignore[arg-type]
+    else:
+        r.bloquea("G8-9", **datos)  # type: ignore[arg-type]
+
+
+def _router_de(dec: ast.AST, arbol: ast.Module, *, anotado: bool = False) -> ast.AST | None:
+    """El `APIRouter(...)`/`FastAPI(...)` asignado al objeto del decorador (`router.get`).
+
+    Con `anotado`, el de `router: APIRouter = APIRouter(...)`."""
     if not (
         isinstance(dec, ast.Call)
         and isinstance(dec.func, ast.Attribute)
@@ -339,9 +375,13 @@ def _router_de(dec: ast.AST, arbol: ast.Module) -> ast.AST | None:
         return None
     nombre = dec.func.value.id
     for nodo in arbol.body:
-        if isinstance(nodo, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == nombre for t in nodo.targets
-        ):
+        if anotado and isinstance(nodo, ast.AnnAssign):
+            destinos = [nodo.target]
+        elif not anotado and isinstance(nodo, ast.Assign):
+            destinos = nodo.targets
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == nombre for t in destinos):
             return nodo.value
     return None
 
@@ -365,6 +405,16 @@ def _motivos_de_auth(fn, arbol: ast.Module) -> list[str]:
     return motivos
 
 
+def _router_anotado_con_auth(fn, arbol: ast.Module) -> list[str]:
+    """`router: APIRouter = APIRouter(dependencies=[...])`: no se veía, sólo avisa."""
+    if any(
+        DEPENDENCIA_DE_AUTH.search(_dependencias(_router_de(dec, arbol, anotado=True)))
+        for dec in fn.decorator_list
+    ):
+        return ["cuelga de un router con `dependencies=[...]` de autenticación"]
+    return []
+
+
 def _redirige(fn) -> bool:
     """`RedirectResponse` en el cuerpo o como `response_class=` del decorador."""
     nombres = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
@@ -372,7 +422,9 @@ def _redirige(fn) -> bool:
     return REDIRECCION in nombres
 
 
-def _comprobar_sin_auth(fn, arbol: ast.Module, ruta: str, lineas: list[str], r: Resultado) -> None:
+def _comprobar_sin_auth(  # noqa: PLR0913 los cinco datos del handler y si sólo avisa
+    fn, arbol: ast.Module, ruta: str, lineas: list[str], r: Resultado, solo_avisa: bool = False
+) -> None:
     """Guía 8, punto 9: sin autenticación y sin 3xx.
 
     `curl -sf` falla con cualquier código >= 400 y no sigue redirecciones, así
@@ -380,34 +432,55 @@ def _comprobar_sin_auth(fn, arbol: ast.Module, ruta: str, lineas: list[str], r: 
     """
     motivos = _motivos_de_auth(fn, arbol)
     redirige = _redirige(fn)
+    if not motivos and not redirige:
+        motivos = _router_anotado_con_auth(fn, arbol)
+        solo_avisa = True
     if (motivos or redirige) and suprimido(lineas, fn.lineno - 1, "G8-9"):
         r.supresiones.append(f"{ruta}:{fn.lineno} /health con dependencia de auth o redirección")
     elif motivos:
-        r.bloquea(
-            "G8-9",
-            ruta,
-            f"`/health` exige autenticación: {motivos[0]}",
-            "el smoke test usa `curl -sf`, que falla con cualquier código >= 400 y no "
-            "sigue redirecciones: un 401 o un 302 a login hacen fallar el despliegue "
+        _anota(
+            r,
+            solo_avisa,
+            archivo=ruta,
+            mensaje=f"`/health` exige autenticación: {motivos[0]}",
+            manifestacion="el smoke test usa `curl -sf`, que falla con cualquier código >= 400 "
+            "y no sigue redirecciones: un 401 o un 302 a login hacen fallar el despliegue "
             "entero aunque la aplicación esté perfectamente sana",
             linea=fn.lineno,
             arreglo="dejar /health sin ninguna dependencia de sesión, ni en sus parámetros "
             "ni en `dependencies=` del decorador o del router (Guía 8, punto 9)",
         )
     elif redirige:
-        r.bloquea(
-            "G8-9",
-            ruta,
-            "`/health` redirige (`RedirectResponse`)",
-            "`curl -sf` no sigue redirecciones: el smoke test recibe un 3xx, el despliegue "
-            "sale rojo y la aplicación está sana",
+        _anota(
+            r,
+            solo_avisa,
+            archivo=ruta,
+            mensaje="`/health` redirige (`RedirectResponse`)",
+            manifestacion="`curl -sf` no sigue redirecciones: el smoke test recibe un 3xx, el "
+            "despliegue sale rojo y la aplicación está sana",
             linea=fn.lineno,
             arreglo="devolver 200 con un JSON simple en el propio `/health` (Guía 8, punto 9)",
         )
     r.comprobo("/health sin autenticación")
 
 
-def _comprobar_sql_crudo(fn, ruta: str, texto: str, lineas: list[str], r: Resultado) -> None:
+def _lineas_con_sql_crudo(fn, texto: str) -> list[int]:
+    """Las líneas con una LLAMADA `.execute("SELECT ...")`.
+
+    Por el AST desde el 2026-12-27: buscada en el texto, la expresión también casaba en
+    un comentario que decía «nunca db.execute("SELECT 1")», y bloqueaba."""
+    halladas = []
+    for nodo in ast.walk(fn):
+        if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)):
+            continue
+        objeto = ast.get_source_segment(texto, nodo.func) or ""
+        llamada = ast.get_source_segment(texto, nodo) or ""
+        if EJECUTA_CRUDO.match(f".{nodo.func.attr}{llamada[len(objeto) :]}"):
+            halladas.append(nodo.func.end_lineno or nodo.lineno)
+    return sorted(halladas)
+
+
+def _comprobar_sql_crudo(fn, ruta: str, texto: str, r: Resultado, solo_avisa: bool = False) -> None:
     """`db.execute("SELECT 1")` — roto en SQLAlchemy 2.x.
 
     Lo advierte el propio `fastapi-postgresql-conexion.md`, y con una razón
@@ -418,21 +491,21 @@ def _comprobar_sql_crudo(fn, ruta: str, texto: str, lineas: list[str], r: Result
     if "sqlalchemy" not in texto.lower():
         return
     r.comprobo("/health: text() en las consultas (SQLAlchemy 2.x)")
-    segmento = ast.get_source_segment(texto, fn) or ""
-    m = EJECUTA_CRUDO.search(segmento)
-    if not m:
+    crudas = _lineas_con_sql_crudo(fn, texto)
+    if not crudas:
         return
-    n = fn.lineno + segmento[: m.start()].count("\n")
-    if suprimido(lineas, n - 1, "G8-9"):
+    n = crudas[0]
+    if suprimido(texto.splitlines(), n - 1, "G8-9"):
         r.supresiones.append(f"{ruta}:{n} execute con string crudo")
         return
-    r.bloquea(
-        "G8-9",
-        ruta,
-        "`execute()` con un string crudo dentro de `/health`",
-        "SQLAlchemy 2.x lanza ArgumentError con un string crudo, así que el /health "
-        "falla SIEMPRE — o peor, si está dentro de un try/except, «pasa» por el except "
-        "y devuelve 200 con la base caída",
+    _anota(
+        r,
+        solo_avisa,
+        archivo=ruta,
+        mensaje="`execute()` con un string crudo dentro de `/health`",
+        manifestacion="SQLAlchemy 2.x lanza ArgumentError con un string crudo, así que el "
+        "/health falla SIEMPRE — o peor, si está dentro de un try/except, «pasa» por el "
+        "except y devuelve 200 con la base caída",
         linea=n,
         arreglo='envolver en text(): db.execute(text("SELECT 1"))',
     )
@@ -447,7 +520,9 @@ def _hay_valvula_de_escape(repo: Repo) -> str | None:
     siguen sirviendo). Devuelve cuál se encontró, o None.
     """
     for ruta in repo.versionados():
-        if ruta.endswith(".py") and "/tests/" not in ruta:
+        # `tests/` también en la raíz (2026-12-27): una prueba que pide `/estado` no es
+        # una válvula, y apagaba el aviso.
+        if ruta.endswith(".py") and "/tests/" not in f"/{ruta}":
             texto = repo.texto(ruta) or ""
             if re.search(r'["\']/(ready|health/detalle|healthz|estado)["\']', texto):
                 return f"endpoint aparte en {ruta}"
@@ -456,8 +531,10 @@ def _hay_valvula_de_escape(repo: Repo) -> str | None:
             # Un `RUN python -c ...` que valida el dato de arranque: si el dato
             # es inválido se rompe el BUILD, y los contenedores viejos siguen
             # sirviendo. Es lo que hace COIPO_ENTREGA_PLANTA con su catálogo.
+            # `python -m pip check` o `... install email-validator` no validan ningún dato.
             if re.search(
-                r"^\s*RUN\s+(python|node|sh -c).*(valid|catalog|catálogo|seed|check)",
+                r"^\s*RUN\s+(?:python\S*\s+-m\s+pip\b[^\n]*?&&\s*)?"
+                r"(python(?!\S*\s+-m\s+pip\b)|node|sh -c).*(valid|catalog|catálogo|seed|check)",
                 texto,
                 re.MULTILINE | re.IGNORECASE,
             ):
@@ -497,9 +574,9 @@ def _comprobar_except_mudo(fn, ruta: str, lineas: list[str], r: Resultado, repo:
             continue
         if "raise" in cuerpo:
             continue  # re-lanza: el framework decide el código, es correcto
-        fija_estado = re.search(
-            r"status_code|SERVICE_UNAVAILABLE|\b503\b|HTTPException|Response\(", cuerpo
-        )
+        # Un `JSONResponse({...})` sin `status_code` responde 200: hasta el 2026-12-27
+        # bastaba con que hubiera un `Response(` para darlo por correcto.
+        fija_estado = re.search(r"status_code|SERVICE_UNAVAILABLE|\b503\b|HTTPException", cuerpo)
         if fija_estado:
             continue  # devuelve 503: la vía directa de la Guía 8. Correcto.
 
@@ -610,6 +687,31 @@ def _comprobar_identidad(fn, arbol: ast.Module, ruta: str, lineas: list[str], r:
     r.comprobo("/health: el cuerpo lleva `app`")
 
 
+def _urls_fuera_de_salud(
+    r: Resultado, ruta_compose: str, texto: str, nombre: str, urls: list[str]
+) -> None:
+    """DK-5 de un servicio: cada URL de su `test:` que no apunta a `/health`."""
+    for url in urls:
+        camino = re.sub(r"^https?://[^/]+", "", url).split("?")[0].rstrip("/")
+        if camino and camino != "/health":
+            n = numero_de_linea(texto, url)
+            if n and (motivo := suprimido(texto.splitlines(), n - 1, "DK-5")):
+                r.supresiones.append(f"{ruta_compose}:{n} healthcheck — {motivo}")
+                continue
+            r.avisa(
+                "DK-5",
+                ruta_compose,
+                f"el healthcheck de `{nombre}` apunta a `{camino}`, no a `/health`",
+                "si el `test:` no mira donde el endpoint real, el contenedor queda "
+                "`unhealthy` para siempre sin que nada se rompa, y ese `unhealthy` "
+                "permanente esconderá un problema real el día que lo haya",
+                linea=n,
+                arreglo="apuntar el healthcheck al mismo /health que expone el backend, "
+                "o decir por qué son rutas distintas con "
+                "`coipo-jueces:ignorar(DK-5) <motivo>` en la línea del `test:`",
+            )
+
+
 def comprobar_coherencia_healthcheck(repo: Repo, r: Resultado) -> None:
     """DOCKER.md: «el healthcheck y el /health tienen que apuntar al mismo sitio».
 
@@ -644,22 +746,7 @@ def comprobar_coherencia_healthcheck(repo: Repo, r: Resultado) -> None:
         test = hc.get("test")
         comando = " ".join(str(x) for x in test) if isinstance(test, list) else str(test or "")
         urls = URL_EN_HEALTHCHECK.findall(comando)
-        if not urls:
-            continue
-        for url in urls:
-            camino = re.sub(r"^https?://[^/]+", "", url).split("?")[0].rstrip("/")
-            if camino and camino != "/health":
-                r.avisa(
-                    "DK-5",
-                    ruta_compose,
-                    f"el healthcheck de `{nombre}` apunta a `{camino}`, no a `/health`",
-                    "si el `test:` no mira donde el endpoint real, el contenedor queda "
-                    "`unhealthy` para siempre sin que nada se rompa, y ese `unhealthy` "
-                    "permanente esconderá un problema real el día que lo haya "
-                    "(está pasando con coipo_cabania desde hace días)",
-                    arreglo="apuntar el healthcheck al mismo /health que expone el backend, "
-                    "o documentar por qué son rutas distintas",
-                )
+        _urls_fuera_de_salud(r, ruta_compose, texto, nombre, urls)
 
 
 def comprobar(repo: Repo, r: Resultado) -> None:
@@ -670,7 +757,9 @@ def comprobar(repo: Repo, r: Resultado) -> None:
     # `docker-compose.yml`, y un `compose.yaml` de imágenes ajenas salía rojo.
     ruta_compose = repo.compose()
     compose = (repo.texto(ruta_compose) or "") if ruta_compose else ""
-    if compose and "build:" not in compose and not _archivos_python(repo):
+    # Sin comentarios (2026-12-27): un `# sin build: todo ajeno` lo sacaba de aquí.
+    construye = any("build:" in _sin_comentario(linea) for linea in compose.splitlines())
+    if compose and not construye and not _archivos_python(repo):
         # Software de terceros -- coipo_n8n es el caso, y AGENTS.md lo declara
         # excepcion legitima: un compose cuyos servicios son todos imagenes ajenas
         # (sin `build:`) y ni una linea de Python propia. El /health lo expone la

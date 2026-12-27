@@ -145,5 +145,37 @@ class PruebaSinCompose(CasoConRepo):
         self.assertEqual("SIN_EVALUAR", r.veredicto)
 
 
+class PruebaDK6DeQuienEsElLock(ConCompose):
+    """2026-12-27: qué Dockerfile instala qué lock."""
+
+    def test_pip_install_partido_en_lineas_se_lee(self):
+        self.repo.escribe(
+            "backend/Dockerfile",
+            "FROM python:3.14-slim\nRUN pip install --require-hashes \\\n    -r requirements.lock\n",
+        )
+        self.repo.escribe("backend/requirements.lock", LOCK)
+        self.repo.escribe("backend/requirements.txt", "boto3\n")
+        self.assertRegla("DK-6", "AVISA", "boto3")
+
+    def test_un_pip_install_comentado_no_instala(self):
+        self.repo.escribe(
+            "backend/Dockerfile", "FROM python:3.14-slim\n# RUN pip install -r requirements.lock\n"
+        )
+        self.repo.escribe("backend/requirements.lock", LOCK)
+        self.repo.escribe("backend/requirements.txt", "boto3\n")
+        self.assertSinRegla("DK-6")
+
+    def test_el_lock_de_otro_componente_no_cuenta(self):
+        self.repo.escribe("backend/Dockerfile", "RUN pip install -r requirements.txt\n")
+        self.repo.escribe("backend/requirements.lock", LOCK)
+        self.repo.escribe("backend/requirements.txt", "boto3\n")
+        self.repo.escribe("correo/Dockerfile", DOCKERFILE)
+        self.repo.escribe("correo/requirements.lock", LOCK)
+        self.repo.escribe("correo/requirements.txt", "numpy\n")
+        r = self.repo.juzga()
+        avisos = [h.archivo for h in r.hallazgos if h.regla == "DK-6"]
+        self.assertEqual(["correo/requirements.lock"], avisos)
+
+
 if __name__ == "__main__":
     unittest.main()

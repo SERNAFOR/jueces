@@ -68,16 +68,27 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           URL: ${{ inputs.url }}
+        # `run:` corre con `bash -e`: cada orden que puede fallar lleva su salida. Hasta el
+        # 2026-12-27 el token no la llevaba, y un corte del servicio OIDC ponía rojo el
+        # build de la app, contra lo que promete la cabecera (tests/test_resumen_yaml.py).
         run: |
           python3 .coipo_jueces/resumen/resumir_repo.py . --jueces .coipo_jueces \
-            > "$RUNNER_TEMP/resumen.json"
+            > "$RUNNER_TEMP/resumen.json" || true
+          if [ ! -s "$RUNNER_TEMP/resumen.json" ]; then
+            echo "::warning::No se pudo generar el resumen. El build sigue."
+            exit 0
+          fi
           echo "Resumen: $(wc -c < "$RUNNER_TEMP/resumen.json") bytes"
           if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
             echo "::warning::Sin id-token: write en el job que llama: no se envía a IGNUS."
             exit 0
           fi
           token=$(curl -sS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=ignus" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])')
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=ignus" | python3 -c 'import json,sys;print(json.load(sys.stdin)["value"])') || token=""
+          if [ -z "$token" ]; then
+            echo "::warning::GitHub no entregó el token OIDC: no se envía a IGNUS. El build sigue."
+            exit 0
+          fi
           echo "::add-mask::$token"
           codigo=$(curl -sS --max-time 60 -o "$RUNNER_TEMP/respuesta.json" -w '%{http_code}' \
             -X POST "$URL" -H "Authorization: Bearer $token" -H "Content-Type: application/json" \

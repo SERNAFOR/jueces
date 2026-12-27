@@ -120,3 +120,25 @@ class PruebaFab9Negado(CasoConRepo):
     def test_un_mirado_real_sigue_pasando(self):
         self._app(NUEVA, MIRADO)
         self.assertSinRegla("FAB-9")
+
+
+class PruebaContextoFab9(CasoConRepo):
+    """El motivo del aviso, sin contradecir las fechas (2026-12-27): decía «regla anterior
+    a esta aplicación» en lo sembrado ANTES de la regla, y «posterior» en lo sembrado
+    después que no adopta `semilla`."""
+
+    MODULO = j14
+
+    def _mensaje(self, semilla: str, mirado: str) -> str:
+        self.repo.escribe(".semilla", semilla)
+        self.repo.escribe("docs/CONSTRUCCION.md", BASE + mirado)
+        self.repo.escribe("frontend/package.json", "{}\n")
+        return self.assertRegla("FAB-9", "AVISA").mensaje
+
+    def test_sembrado_antes_de_la_regla(self):
+        self.assertIn("antes de la regla del 2026-11-13", self._mensaje(AYER, ""))
+
+    def test_sembrado_despues_sin_adoptar_semilla(self):
+        mensaje = self._mensaje("fabrica: 2026-12-20\nadopta: interfaz\n", NEGACIONES[0])
+        self.assertIn("declara no adoptar `semilla`", mensaje)
+        self.assertNotIn("posterior", mensaje)

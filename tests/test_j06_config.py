@@ -267,5 +267,57 @@ APP_PORT=8080
         self.assertAvisa("el CI prueba con python 3.14")
 
 
+class PruebaAuditoria20261227(CasoConRepo):
+    """Lo que `CI-1` afirmaba sin ser cierto, y un `APP_PORT` que el pipeline no lee."""
+
+    MODULO = j06
+
+    def _con(
+        self, dockerfile: str = DOCKERFILE, ci: str = CI, env: str = ENV_BUENO, ruta=""
+    ) -> None:
+        self.repo.escribe("docker-compose.yml", COMPOSE_MINIMO)
+        self.repo.escribe(".env.example", env)
+        self.repo.escribe(ruta or "backend/Dockerfile", dockerfile)
+        self.repo.escribe(".github/workflows/ci.yml", ci)
+
+    def test_app_port_que_el_grep_del_pipeline_no_lee_avisa(self):
+        for linea in ("APP_PORT =8104", "  APP_PORT=8104", "APP_PORT=8104 # el del registro"):
+            with self.subTest(linea=linea):
+                self._con(env=ENV_BUENO.replace("APP_PORT=8104", linea))
+                self.assertRegla("G8-3", "AVISA", "`APP_PORT`")
+                self.assertSinBloqueos()
+
+    def test_un_marcador_con_espacios_no_avisa(self):
+        self._con(env=ENV_BUENO.replace("APP_PORT=8104", "APP_PORT=<puerto del registro>"))
+        self.assertSinRegla("G8-3")
+
+    def test_ci_mas_preciso_que_la_imagen_es_la_misma_version(self):
+        self._con("FROM node:22\n", CI.replace('python-version: "3.13"', 'node-version: "22.11"'))
+        self.assertSinRegla("CI-1")
+
+    def test_version_que_no_se_sabe_leer_no_es_ninguna(self):
+        for clave in (
+            "python-version: ${{ matrix.python }}",
+            'python-version: ["3.11", "3.13"]',
+            "python-version-file: .python-version",
+        ):
+            with self.subTest(clave=clave):
+                self._con(ci=CI.replace('python-version: "3.13"', clave))
+                r = self.repo.juzga()
+                self.assertSinRegla("CI-1", r)
+                self.assertTrue(any("no se contrastó" in n for n in r.no_evaluado), r.no_evaluado)
+
+    def test_imagenes_que_no_se_veian(self):
+        viejo = CI.replace('"3.13"', '"3.11"')
+        for ruta, base in (
+            ("Dockerfile.prod", "python:3.13-slim"),
+            ("backend/Dockerfile", "--platform=linux/amd64 python:3.13-slim"),
+            ("backend/Dockerfile", "docker.io/library/python:3.13-slim"),
+        ):
+            with self.subTest(ruta=ruta, base=base):
+                self._con(f"FROM {base}\n", viejo, ruta=ruta)
+                self.assertRegla("CI-1", "AVISA", "el CI prueba con python 3.11")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

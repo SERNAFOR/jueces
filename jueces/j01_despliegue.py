@@ -31,6 +31,7 @@ PERFILES
 
 from __future__ import annotations
 
+import posixpath
 import re
 import subprocess
 import sys
@@ -58,12 +59,39 @@ PERFILES = ("aplicacion", "encuadre_operativo")
 # de esta flota es COMPARTIDO, vive fuera de Docker en otra máquina y lo
 # administra otro equipo.
 IMAGENES_DE_BASE = re.compile(r"^(postgres|mysql|mariadb|mongo|mssql|oracle)", re.IGNORECASE)
+# Empiezan igual que un motor y no lo son: una API, una consola web, un sistema operativo,
+# un enrutador, un exportador de métricas. Hasta el 2026-12-27 bloqueaban.
+NO_ES_MOTOR = re.compile(
+    r"^(?:postgrest|mongo-express|oraclelinux|mysql-router|.*[-_]exporter)$", re.IGNORECASE
+)
+# El mismo motor con registro u organización delante (`postgis/postgis`,
+# `docker.io/library/postgres`), que `IMAGENES_DE_BASE` no casa. Se compara el nombre
+# entero. Sólo AVISA (2026-12-27): la regla ya bloqueaba las formas de siempre, y ampliar
+# lo que bloquea es una mayor nueva (`docs/VERSIONADO.md`).
+MOTORES = frozenset(
+    {
+        "postgres",
+        "postgresql",
+        "postgis",
+        "pgvector",
+        "timescaledb",
+        "timescaledb-ha",
+        "mysql",
+        "mysql-server",
+        "mariadb",
+        "mongo",
+        "mongodb",
+        "mongodb-community-server",
+    }
+)
 
 # `proxy_pass http://backend:8000/` — nombre literal de servicio de Docker.
 # Se excluyen las IP (el vhost del host proxea a 127.0.0.1:APP_PORT, que es
 # correcto) y las variables (que son justamente el arreglo).
+# También dentro de un `location` escrito en una sola línea (2026-12-27), no tras un `#`.
 PROXY_LITERAL = re.compile(
-    r"^\s*proxy_pass\s+https?://(?P<destino>[a-zA-Z][a-zA-Z0-9_.-]*)(?::\d+)?", re.MULTILINE
+    r"^(?:[^#\n]*[{;])?\s*proxy_pass\s+https?://(?P<destino>[a-zA-Z][a-zA-Z0-9_.-]*)(?::\d+)?",
+    re.MULTILINE,
 )
 RESOLVER = re.compile(r"^\s*resolver\s+", re.MULTILINE)
 
@@ -99,6 +127,14 @@ def _contexto_de_build(servicio: dict) -> str | None:
         c = b.get("context")
         return c if isinstance(c, str) else "."
     return None
+
+
+def _es_subcarpeta(contexto: str) -> bool:
+    """¿El contexto es una carpeta de dentro del repositorio, y no su raíz?
+
+    Con `..`, una ruta absoluta o una variable no se sabe: False."""
+    limpio = posixpath.normpath(contexto.strip())
+    return limpio != "." and not limpio.startswith(("..", "/")) and "$" not in limpio
 
 
 def comprobar_compose(repo: Repo, r: Resultado) -> None:
@@ -174,29 +210,67 @@ def _un_solo_puerto(r: Resultado, ruta: str, texto: str, servicios: dict) -> Non
         )
 
 
+def _nombre_de_imagen(imagen: str) -> str:
+    """`docker.io/library/postgres:17@sha256:…` -> `postgres`."""
+    return imagen.split("@", 1)[0].rsplit("/", 1)[-1].split(":", 1)[0].lower()
+
+
+def _es_motor_con_registro(imagen: str) -> bool:
+    # La imagen oficial de SQL Server se llama `server`: el motor va en la carpeta.
+    return _nombre_de_imagen(imagen) in MOTORES or "/mssql/server" in imagen.lower()
+
+
 def _sin_base_propia(r: Resultado, ruta: str, texto: str, servicios: dict) -> None:
     """La base de datos no vive aquí."""
     for nombre, s in servicios.items():
         if not isinstance(s, dict):
             continue
         imagen = s.get("image")
-        if isinstance(imagen, str) and IMAGENES_DE_BASE.match(imagen):
+        if not isinstance(imagen, str) or NO_ES_MOTOR.match(_nombre_de_imagen(imagen)):
+            continue
+        manifestacion = (
+            "el Postgres de esta flota es compartido, vive fuera de "
+            "Docker y lo administra otro equipo; una base propia en el "
+            "compose queda fuera de los respaldos y de la retención legal"
+        )
+        linea = numero_de_linea(texto, f"image: {imagen}")
+        arreglo = (
+            "conectar al Postgres compartido con las cinco variables DATABASE_* (Guía 8, punto 3)"
+        )
+        if IMAGENES_DE_BASE.match(imagen):
             r.bloquea(
                 "DK-3",
                 ruta,
                 f"el servicio `{nombre}` levanta un motor de base de datos",
-                "el Postgres de esta flota es compartido, vive fuera de "
-                "Docker y lo administra otro equipo; una base propia en el "
-                "compose queda fuera de los respaldos y de la retención legal",
-                linea=numero_de_linea(texto, f"image: {imagen}"),
-                arreglo="conectar al Postgres compartido con las cinco "
-                "variables DATABASE_* (Guía 8, punto 3)",
+                manifestacion,
+                linea=linea,
+                arreglo=arreglo,
             )
+        elif _es_motor_con_registro(imagen):
+            r.avisa(
+                "DK-3",
+                ruta,
+                f"el servicio `{nombre}` levanta un motor de base de datos (`{imagen}`)",
+                manifestacion,
+                linea=linea,
+                arreglo=arreglo,
+            )
+
+
+def _limita_memoria(s: dict) -> bool:
+    """`mem_limit`, o su forma en `deploy.resources.limits.memory`.
+
+    Hasta el 2026-12-27 bastaba con cualquier `deploy:`, también `{replicas: 1}`."""
+    nodo: object = s
+    for clave in ("deploy", "resources", "limits", "memory"):
+        nodo = nodo.get(clave) if isinstance(nodo, dict) else None
+    return "mem_limit" in s or nodo is not None
 
 
 def _robustez(r: Resultado, ruta: str, nombre: str, s: dict) -> None:
     """Avisos de robustez de UN servicio: healthcheck, `mem_limit` y `restart:`."""
-    if "healthcheck" not in s and "image" not in s:
+    # Se exime la imagen de terceros, no la propia que además le pone nombre con `image:`.
+    if "healthcheck" not in s and ("build" in s or "image" not in s):
         r.avisa(
             "G8-7",
             ruta,
@@ -205,7 +279,7 @@ def _robustez(r: Resultado, ruta: str, nombre: str, s: dict) -> None:
             "coipo_cabania lleva días `unhealthy` sin que nadie se entere",
             arreglo="añadir un healthcheck, aunque sea de proceso vivo",
         )
-    if "mem_limit" not in s and "deploy" not in s:
+    if not _limita_memoria(s):
         r.avisa(
             "OPS-1",
             ruta,
@@ -275,7 +349,22 @@ def comprobar_contexto_de_build(repo: Repo, r: Resultado) -> None:
             )
         return
 
-    if not ignora_env(repo.lineas(".dockerignore")):
+    if ignora_env(repo.lineas(".dockerignore")):
+        return
+    # Docker lee el `.dockerignore` de la raíz sólo cuando el contexto ES la raíz. Hasta el
+    # 2026-12-27 bloqueaba también con todos los contextos acotados, y borrar el archivo lo
+    # dejaba en AVISA.
+    if all(_es_subcarpeta(c) for c in contextos):
+        r.avisa(
+            "DK-4",
+            ".dockerignore",
+            "el `.dockerignore` de la raíz no excluye `.env`, aunque hoy ningún build la usa "
+            "de contexto",
+            "los builds con contexto acotado no sufren hoy, pero el primer "
+            "`context: .` que alguien añada llevará el `.env` al daemon",
+            arreglo="añadir una línea `.env`",
+        )
+    else:
         r.bloquea(
             "DK-4",
             ".dockerignore",
@@ -310,7 +399,7 @@ def comprobar_nginx_interno(repo: Repo, r: Resultado) -> None:
             destino = m.group("destino")
             if destino == "localhost":
                 continue
-            n = texto[: m.start()].count("\n")
+            n = texto[: m.start("destino")].count("\n")
             if motivo := suprimido(lineas, n, "NG-1"):
                 r.supresiones.append(f"{ruta}:{n + 1} proxy_pass literal — {motivo}")
                 continue
@@ -342,8 +431,27 @@ def comprobar_nginx_interno(repo: Repo, r: Resultado) -> None:
 _REQ_NOMBRE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 # `nombre==1.0` o, como lo escribe pip-compile, `nombre[extra]==1.0`.
 _LOCK_FIJADO = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==", re.MULTILINE)
-# `RUN pip install … -r requirements.lock`, en una línea (la de la semilla lo es).
-_PIP_DEL_LOCK = re.compile(r"pip3?\s+install\b[^\n]*requirements\.lock")
+# `RUN pip install … -r requirements.lock`, sin pasar a la orden siguiente (`&&`, `;`).
+_PIP_DEL_LOCK = re.compile(r"pip3?\s+install\b[^\n&;|]*requirements\.lock")
+
+
+def _instala_el_lock(dockerfile: str) -> bool:
+    """¿Este Dockerfile instala un `requirements.lock`? Sin contar los comentarios y con
+    las líneas partidas con `\\` unidas, como las lee Docker (2026-12-27)."""
+    ordenes = "\n".join(x for x in dockerfile.splitlines() if not x.lstrip().startswith("#"))
+    return bool(_PIP_DEL_LOCK.search(re.sub(r"\\[ \t]*\n", " ", ordenes)))
+
+
+def _lock_ajeno_a_su_dockerfile(lock: str, dockerfiles: dict[str, str]) -> bool:
+    """¿La carpeta del lock tiene su Dockerfile, y ninguno de los que instalan es suyo?
+
+    Con dos componentes, que uno instale SU lock no dice nada del otro (2026-12-27)."""
+    carpeta = lock[: -len("requirements.lock")]
+    propios = [p for p in dockerfiles if p.rpartition("/")[0] == carpeta.rstrip("/")]
+    return bool(propios) and not any(
+        _instala_el_lock(texto) and (p in propios or lock in texto)
+        for p, texto in dockerfiles.items()
+    )
 
 
 def _normaliza_paquete(nombre: str) -> str:
@@ -406,12 +514,12 @@ def comprobar_lock(repo: Repo, r: Resultado) -> None:
     # Sólo un lock que algún Dockerfile INSTALA. `coipo_boton_rojo` copia un
     # `requirements.lock` a la imagen pero instala `requirements.runtime.txt`: su lock
     # no rompe ningún build, y juzgarlo era un falso positivo (medido el 2026-12-06).
-    instalado = any(
-        _PIP_DEL_LOCK.search(repo.texto(p) or "")
+    dockerfiles = {
+        p: repo.texto(p) or ""
         for p in repo.versionados()
         if p.rsplit("/", 1)[-1].lower().startswith("dockerfile")
-    )
-    if not instalado:
+    }
+    if not any(_instala_el_lock(t) for t in dockerfiles.values()):
         r.comprobo(
             f"DK-6: {', '.join(locks)} no lo instala ningún Dockerfile (`pip install … requirements.lock`): no se juzga"
         )
@@ -420,6 +528,9 @@ def comprobar_lock(repo: Repo, r: Resultado) -> None:
         carpeta = lock[: -len("requirements.lock")]
         req = carpeta + "requirements.txt"
         if not repo.existe(req):
+            continue
+        if _lock_ajeno_a_su_dockerfile(lock, dockerfiles):
+            r.comprobo(f"DK-6: el Dockerfile de `{carpeta}` no instala {lock}: no se juzga")
             continue
         fijados = {_normaliza_paquete(n) for n in _LOCK_FIJADO.findall(repo.texto(lock) or "")}
         pedidos, omitidos = _paquetes_pedidos(repo, req, set())

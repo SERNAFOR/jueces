@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from comun import Repo
+from comun_yaml import _sin_comentario
 
 RUFF_CHECK = re.compile(r"\bruff\s+check\b")
-RUFF_FORMATO = re.compile(r"\bruff\s+format\s+--check\b")
+# `ruff format . --check` es la misma orden: el argumento puede ir antes (2026-12-27).
+RUFF_FORMATO = re.compile(r"\bruff\s+format\b[^\n;&|]*?\s--check\b")
 LINT_FRONTEND = re.compile(r"\bnpm\s+run\s+lint\b|\boxlint\b")
 
 # Las reglas de oxlint del Zen que trae `semilla/ESQUELETO/frontend/.oxlintrc.json`: las que
@@ -58,10 +60,13 @@ class Zen:
 
 def mirar_zen(repo: Repo) -> Zen:
     versionados = repo.versionados()
+    # Sin comentarios, como lee `j17` los `uses:`: un paso comentado no corre nada. Hasta el
+    # 2026-12-27 `# - run: ruff check .` bastaba para salir en verde.
     workflows = "\n".join(
-        repo.texto(p) or ""
+        _sin_comentario(linea)
         for p in versionados
         if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml"))
+        for linea in repo.lineas(p)
     )
     hay_backend = any(p.startswith("backend/") and p.endswith(".py") for p in versionados)
     hay_frontend = "frontend/package.json" in versionados
@@ -131,6 +136,10 @@ def _reglas_oxlint(ruta: str, texto: str) -> Aviso | None:
         reglas = json.loads(texto).get("rules", {})
     except (ValueError, AttributeError):
         return Aviso(ruta, "no se pudo leer como JSON: las reglas del Zen no se pueden comprobar")
+    if not isinstance(reglas, dict):
+        # `"rules": null` reventaba el juez, y un juez reventado sale 1 en cualquier modo
+        # (2026-12-27).
+        return Aviso(ruta, "`rules` no es un objeto JSON: no declara ninguna regla del Zen")
     blandas = [n for n in OXLINT_ACTIVAS if _nivel(_regla(reglas, n)) != "error"]
     for nombre, techo in OXLINT_TECHOS.items():
         valor = _regla(reglas, nombre)
@@ -154,9 +163,9 @@ def _regla(reglas: dict[str, Any], nombre: str) -> Any:
 
 def _nivel(valor: Any) -> str:
     nivel = valor[0] if isinstance(valor, list) and valor else valor
-    if nivel is None:
-        return "off"
-    return {2: "error", 1: "warn", 0: "off"}.get(nivel, nivel)
+    if not isinstance(nivel, (str, int)):
+        return "off"  # ausente, o una forma que oxlint no lee como nivel
+    return {2: "error", 1: "warn", 0: "off"}.get(nivel, str(nivel))
 
 
 def _numero(valor: Any) -> int | None:

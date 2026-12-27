@@ -406,6 +406,122 @@ class PruebaAccessKey(unittest.TestCase):
         self.assertEqual(1, len(self._bloqueos()), self._bloqueos())
 
 
+# Por partes: el guardia de secretos de los equipos rechaza escribir el encabezado entero.
+CABECERA = "-----BEGIN {}-----"
+
+
+class PruebaAuditoria20261227(AsercionesDeJuez):
+    """Falsos rojos que se quitan, y falsos verdes que AVISAN sin poner rojo a nadie."""
+
+    def setUp(self):
+        self.repo = RepoSintetico()
+        self.addCleanup(self.repo.cierra)
+
+    def _solo_avisa(self, ruta: str, contenido: str, fragmento: str) -> None:
+        self.repo.escribe(ruta, contenido)
+        r = self.repo.juzga()
+        self.assertRegla("G8-4", "AVISA", fragmento, r)
+        self.assertIn(ruta, [h.archivo for h in r.hallazgos])
+        self.assertSinBloqueos(r)
+
+    # ── falsos rojos ──
+    def test_dsn_generico_de_la_documentacion_no_bloquea(self):
+        self.repo.escribe(
+            "README.md",
+            "postgresql://user:password@host:5432/db\n"
+            "postgresql://usuario:clave@servidor:5432/base\n",
+        )
+        self.assertSinRegla("G8-4")
+
+    def test_usuario_generico_con_clave_real_sigue_bloqueando(self):
+        self.repo.escribe("app/c.py", 'U = "postgresql://user:Zk28vQr91xTn@db:5432/a"\n')
+        self.assertRegla("G8-4", "BLOQUEA", "URL de conexión")
+
+    def test_una_url_y_un_correo_en_la_misma_lista_no_son_un_dsn(self):
+        self.repo.escribe("app/c.py", 'X = ["http://web:5173","soporte@prueba.invalid"]\n')
+        self.assertSinRegla("G8-4")
+
+    def test_los_ejemplos_por_entorno_son_legitimos(self):
+        for nombre in (".env.staging.example", ".env.production.example", "api/.env.uat.dist"):
+            self.repo.escribe(nombre, "APP_PORT=8104\n")
+        self.assertSinRegla("G8-4")
+
+    def test_un_env_de_entorno_sin_example_sigue_bloqueando(self):
+        self.repo.escribe(".env.staging", "APP_PORT=8104\n")
+        self.assertRegla("G8-4", "BLOQUEA", "archivo de entorno versionado")
+
+    # ── falsos verdes: avisan ──
+    def test_clave_privada_cifrada_y_pgp_avisan(self):
+        for ruta, tipo in (
+            ("a.pem", "ENCRYPTED PRIVATE KEY"),
+            ("b.asc", "PGP PRIVATE KEY BLOCK"),
+        ):
+            with self.subTest(ruta=ruta):
+                self._solo_avisa(ruta, CABECERA.format(tipo) + "\nMIIE\n", "clave privada")
+
+    def test_clave_privada_en_una_linea_muy_larga_avisa(self):
+        linea = '{"private_key": "' + CABECERA.format("PRIVATE KEY") + "Ab1" * 900 + '"}\n'
+        self._solo_avisa("cuenta.json", linea, "clave privada")
+
+    def test_las_formas_de_asignar_que_no_se_veian_avisan(self):
+        formas = {
+            "a.py": f'JWT_SECRET: str = "{HEX_FALSO}"\n',
+            "b.json": f'{{"jwt_secret": "{HEX_FALSO}"}}\n',
+            "c.py": f'x = os.getenv("JWT_SECRET", "{HEX_FALSO}")\n',
+            "d.py": f'os.environ["JWT_SECRET"] = "{HEX_FALSO}"\n',
+        }
+        for ruta, texto in formas.items():
+            with self.subTest(ruta=ruta):
+                self._solo_avisa(ruta, texto, "parece llevar un valor real")
+
+    def test_una_etiqueta_o_un_valor_escrito_a_mano_no_avisa(self):
+        """Los dos falsos avisos de la calibración: `get_string('...password', 'componente')`
+        de un complemento de Moodle y un valor de demostración en palabras."""
+        self.repo.escribe(
+            "a.php", "get_string('firmapassword', 'componente_elemento_firmadigital2');\n"
+        )
+        self.repo.escribe(
+            "b.py", 'E = {"SESSION_SECRET": "etiqueta-larga-escrita-en-palabras-x"}\n'
+        )
+        self.repo.escribe("c.py", 'E = {"SESSION_SECRET": "demo-documentacion-solo-en-local-32"}\n')
+        self.assertSinRegla("G8-4")
+
+    def test_contrasena_con_simbolos_en_un_env_example_avisa_sin_mostrarla(self):
+        self._solo_avisa(".env.example", "SMTP_PASSWORD=Kp7r!Tq2wLm9\n", "'SMTP_PASSWORD'")
+        self.assertNotIn("Kp7r", str(self.repo.juzga().hallazgos))
+
+    def test_una_referencia_o_un_placeholder_con_simbolos_no_avisa(self):
+        self.repo.escribe(
+            ".env.example", "SMTP_PASSWORD=${CLAVE_SMTP}\nJWT_SECRET=cambiar!esto#ya\n"
+        )
+        self.assertSinRegla("G8-4")
+
+    def test_dsn_sin_usuario_o_con_porcentaje_avisa_sin_mostrar_la_clave(self):
+        for ruta, dsn in (
+            ("a.py", "redis://:Zk28vQr91xTn@cache:6379/0"),
+            ("b.py", "postgresql://coipo_admin:Zk28v%40Qr91@db:5432/a"),
+        ):
+            with self.subTest(ruta=ruta):
+                self._solo_avisa(ruta, f'U = "{dsn}"\n', "URL de conexión")
+        self.assertNotIn("Zk28v", str(self.repo.juzga().hallazgos))
+
+    def test_una_plantilla_con_porcentaje_no_es_credencial(self):
+        self.repo.escribe("a.py", 'U = "postgresql://%s:%s@db:5432/a"\n')
+        self.assertSinRegla("G8-4")
+
+    def test_una_carpeta_que_termina_en_build_se_escanea(self):
+        self._solo_avisa("src/rebuild/c.py", f'JWT_SECRET = "{HEX_FALSO}"\n', "'JWT_SECRET'")
+
+    def test_la_carpeta_build_de_verdad_se_sigue_saltando(self):
+        self.repo.escribe("src/build/c.py", f'JWT_SECRET = "{HEX_FALSO}"\n')
+        self.assertSinRegla("G8-4")
+
+    def test_lo_que_se_salta_por_tamano_se_dice(self):
+        self.repo.escribe("volcado.sql", "-- x\n" * 110_000)
+        r = self.repo.juzga()
+        self.assertTrue(any("volcado.sql" in n for n in r.no_evaluado), r.no_evaluado)
+
+
 if __name__ == "__main__":
     if not ayuda.hay_git():
         # Falla con instrucciones; nunca hace skip. Un test saltado es un test

@@ -449,5 +449,130 @@ class PruebaFalloDeDatos(CasoConRepo):
         self.assertTrue(any("PLATAFORMA" in a for a in arreglos), arreglos)
 
 
+class PruebaAuditoria20261227(CasoConRepo):
+    """Falsos rojos que se quitan, y falsos verdes que AVISAN sin poner rojo a nadie."""
+
+    MODULO = j11
+
+    MUDO = SALUD_CORRECTO.replace(
+        '    db.execute(text("SELECT 1"))\n',
+        "    try:\n"
+        '        db.execute(text("SELECT 1"))\n'
+        "    except Exception:\n"
+        '        return {"status": "error"}\n',
+    )
+
+    def test_un_modulo_con_un_byte_nulo_se_anota_y_no_revienta(self):
+        """En Python 3.10 `ast.parse` lanza `ValueError` y no `SyntaxError`."""
+        self.repo.escribe("backend/app/main.py", SALUD_CORRECTO + "x = 1\0\n")
+        self.assertTrue(any("no se pudo parsear" in n for n in self.repo.juzga().no_evaluado))
+
+    def setUp(self):
+        super().setUp()
+        self.repo.escribe("docker-compose.yml", COMPOSE)
+
+    def _salud(self, texto: str):
+        self.repo.escribe("backend/app/routers/salud.py", texto)
+        return self.repo.juzga()
+
+    # ── falsos rojos ──
+    def test_otras_formas_de_location_cuentan(self):
+        for forma in ("^~ /health", "~ ^/health$", "~* ^/health/?$"):
+            with self.subTest(forma=forma):
+                self.repo.escribe("frontend/nginx.conf", NGINX_SALUD.replace("= /health", forma))
+                self.assertSinRegla("G8-9")
+
+    def test_otra_forma_de_location_con_autenticacion_sigue_bloqueando(self):
+        self.repo.escribe(
+            "frontend/nginx.conf",
+            NGINX_SALUD.replace("= /health", "^~ /health").replace(
+                "access_log off;", 'auth_basic "x";'
+            ),
+        )
+        self.assertRegla("G8-9", "BLOQUEA", "autenticación")
+
+    def test_sql_crudo_en_un_comentario_no_bloquea(self):
+        r = self._salud(
+            SALUD_CORRECTO.replace(
+                "    db.execute(", '    # nunca db.execute("SELECT 1") a secas\n    db.execute('
+            )
+        )
+        self.assertSinRegla("G8-9", r)
+
+    def test_build_en_un_comentario_no_es_construir(self):
+        self.repo.escribe(
+            "docker-compose.yml",
+            "# sin build: todo ajeno\nservices:\n  n8n:\n    image: n8nio/n8n\n",
+        )
+        self.assertEqual("NO_APLICA", self.repo.juzga().veredicto)
+
+    def test_dk5_se_suprime_en_el_compose_y_nombra_su_linea(self):
+        self._salud(SALUD_CORRECTO)
+        malo = COMPOSE.replace("8000/health", "8000/otra")
+        self.repo.escribe("docker-compose.yml", malo)
+        self.assertEqual(6, self.assertRegla("DK-5", "AVISA").linea)
+        self.repo.escribe(
+            "docker-compose.yml",
+            malo.replace(
+                "      test:",
+                "      # coipo-jueces:ignorar(DK-5) la sonda mira la cola, no la web\n      test:",
+            ),
+        )
+        r = self.repo.juzga()
+        self.assertSinRegla("DK-5", r)
+        self.assertEqual(1, len(r.supresiones), r.supresiones)
+
+    def test_dk5_no_publica_un_caso_ajeno(self):
+        self._salud(SALUD_CORRECTO)
+        self.repo.escribe("docker-compose.yml", COMPOSE.replace("8000/health", "8000/otra"))
+        self.assertNotIn("cabania", self.assertRegla("DK-5", "AVISA").manifestacion)
+
+    # ── falsos verdes: avisan ──
+    def test_router_anotado_con_autenticacion_avisa(self):
+        r = self._salud(
+            SALUD_CORRECTO.replace(
+                "router = APIRouter()",
+                "router: APIRouter = APIRouter(dependencies=[Depends(sesion_actual)])",
+            )
+        )
+        self.assertRegla("G8-9", "AVISA", "autenticación", r)
+        self.assertSinBloqueos(r)
+
+    def test_ruta_por_palabra_clave_se_juzga_y_solo_avisa(self):
+        r = self._salud(
+            SALUD_CORRECTO.replace('get("/health")', 'get(path="/health")')
+            .replace("Depends(get_db)", "Depends(usuario_actual)")
+            .replace('text("SELECT 1")', '"SELECT 1"')
+        )
+        self.assertRegla("G8-9", "AVISA", "autenticación", r)
+        self.assertRegla("G8-9", "AVISA", "string crudo", r)
+        self.assertSinBloqueos(r)
+
+    def test_lo_que_no_es_valvula_no_apaga_el_aviso(self):
+        self._salud(self.MUDO)
+        for ruta, texto in (
+            ("tests/test_a.py", 'cliente.get("/estado")\n'),
+            ("Dockerfile", "FROM x\nRUN python -m pip check\n"),
+            ("Dockerfile", "FROM x\nRUN python3 -m pip install email-validator\n"),
+        ):
+            with self.subTest(texto=texto):
+                self.repo.escribe(ruta, texto)
+                self.assertRegla("G8-11", "AVISA")
+                self.repo.escribe(ruta, "# vacio\n")
+
+    def test_validar_en_el_build_sigue_siendo_valvula(self):
+        self._salud(self.MUDO)
+        for orden in ("python -m app.validar", "python -m pip install x && python -m app.validar"):
+            with self.subTest(orden=orden):
+                self.repo.escribe("Dockerfile", f"FROM x\nRUN {orden}\n")
+                self.assertSinRegla("G8-11")
+
+    def test_json_response_sin_codigo_avisa(self):
+        malo = self.MUDO.replace('return {"status": "error"}', "return JSONResponse({})")
+        self.assertRegla("G8-11", "AVISA", resultado=self._salud(malo))
+        bueno = malo.replace("JSONResponse({})", "JSONResponse({}, status_code=503)")
+        self.assertSinRegla("G8-11", self._salud(bueno))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

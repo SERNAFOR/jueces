@@ -537,5 +537,77 @@ class PruebaAdopcionInterfaz(CasoConRepo):
         self.assertEqual("HALLAZGOS", r.veredicto)
 
 
+class PruebaAuditoria20261227(ConSemilla):
+    """Falsos rojos que se quitan, y falsos verdes que AVISAN sin poner rojo a nadie."""
+
+    REDUCE = "@media (prefers-reduced-motion: reduce)"
+
+    # ── falsos rojos ──
+    def test_redefinir_con_cualquier_valor_es_redefinir(self):
+        for valor in ("var(--gris)", "white", "oklch(90% 0 0)"):
+            with self.subTest(valor=valor):
+                self.repo.escribe(
+                    "src/a.css",
+                    ":root{--t:#111;--gris:#eee}\n"
+                    f"[data-theme='oscuro']{{--t:{valor}}}\n.x{{color:var(--t)}}\n",
+                )
+                self.assertSinRegla("UI-3")
+
+    def test_apagar_agrupado_o_con_la_forma_corta_no_es_selectivo(self):
+        for mueve, apaga in (
+            (".a{transition:all 1s}.b{transition:all 1s}", ".a,.b{transition:none}"),
+            (".a{transition-property:color;transition-duration:1s}", ".a{transition:none}"),
+        ):
+            with self.subTest(mueve=mueve):
+                self.repo.escribe("src/a.css", f"{mueve}\n{self.REDUCE}{{{apaga}}}\n")
+                self.assertSinRegla("UI-15")
+
+    def test_agrupado_que_deja_uno_vivo_sigue_bloqueando(self):
+        self.repo.escribe(
+            "src/a.css",
+            ".a{transition:all 1s}.b{transition:all 1s}.c{animation:g 1s}\n"
+            f"{self.REDUCE}{{.a,.b{{transition:none}}}}\n",
+        )
+        self.assertRegla("UI-15", "BLOQUEA", "apaga 2 de 3")
+
+    def test_transition_none_no_es_movimiento(self):
+        self.repo.escribe("src/a.css", ".a{transition:none}\n")
+        self.assertSinRegla("UI-15")
+
+    def test_sin_bloque_se_puede_suprimir_con_motivo(self):
+        self.repo.escribe(
+            "src/a.css",
+            "/* coipo-jueces:ignorar(UI-15) quiosco: sólo un fundido de 80 ms */\n"
+            ".a { transition: opacity .08s; }\n",
+        )
+        r = self.repo.juzga()
+        self.assertSinRegla("UI-15", r)
+        self.assertEqual(1, len(r.supresiones), r.supresiones)
+
+    # ── falsos verdes: avisan ──
+    def test_outline_sin_punto_y_coma_final_avisa(self):
+        self.repo.escribe("src/a.css", ".x:focus {\n  outline: none\n}\n")
+        r = self.repo.juzga()
+        self.assertEqual(2, self.assertRegla("UI-9", "AVISA", resultado=r).linea)
+        self.assertEqual([], [h for h in r.bloqueantes if h.regla == "UI-9"])
+
+    def test_hoja_con_movimiento_sin_bloque_avisa_si_otra_no_la_cubre(self):
+        self.repo.escribe(
+            "src/a.css", f".a{{transition:all 1s}}\n{self.REDUCE}{{.a{{transition:none}}}}\n"
+        )
+        self.repo.escribe("src/b.css", ".b{animation:g 1s}\n")
+        r = self.repo.juzga()
+        self.assertEqual("src/b.css", self.assertRegla("UI-15", "AVISA", resultado=r).archivo)
+        self.assertEqual([], [h for h in r.bloqueantes if h.regla == "UI-15"])
+        self.repo.escribe("src/c.css", f"{self.REDUCE}{{.b{{animation:none}}}}\n")
+        self.assertSinRegla("UI-15")
+
+    def test_movimiento_solo_dentro_de_no_preference_es_correcto(self):
+        self.repo.escribe(
+            "src/a.css", "@media (prefers-reduced-motion: no-preference){.a{transition:all 1s}}\n"
+        )
+        self.assertSinRegla("UI-15")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

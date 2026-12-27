@@ -21,6 +21,7 @@ previsible es que alguien desactive el juez entero.
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -372,18 +373,29 @@ PATRONES_ENV = frozenset(
 )
 
 
+# Los que dejan fuera TODO, o todo lo que empieza por punto: la lista blanca (`*` y
+# debajo `!backend/`). Hasta el 2026-12-27 no contaban, y un `.dockerignore` que excluye
+# el `.env` por excluirlo todo salía bloqueado por DK-4 (y un `.gitignore`, por G8-8).
+PATRONES_TODO = frozenset({"*", "/*", "**", "**/*", ".*", "/.*", "**/.*"})
+
+
 def ignora_env(lineas: Iterable[str]) -> bool:
     """¿Estas líneas de `.gitignore` o `.dockerignore` dejan fuera el `.env` de la raíz?
 
     Manda la última línea que casa, como en git y en Docker: `!.env` después de
-    `.env` lo vuelve a incluir."""
-    ignorado = False
+    `.env` lo vuelve a incluir. Límite conocido: `!*` después de un `.env` explícito
+    también lo incluye en git, y aquí no se cuenta; bloquearlo pondría rojo a quien hoy
+    está verde (`docs/VERSIONADO.md`)."""
+    ignorado = explicito = False
     for crudo in lineas:
         linea = crudo.strip()
         if not linea or linea.startswith("#"):
             continue
         negada = linea.startswith("!")
-        if linea.lstrip("!") in PATRONES_ENV:
+        patron = linea.lstrip("!")
+        if patron in PATRONES_ENV:
+            ignorado = explicito = not negada
+        elif patron in PATRONES_TODO and not (negada and explicito):
             ignorado = not negada
     return ignorado
 
@@ -481,6 +493,41 @@ _ROJO, _AMARILLO, _VERDE, _GRIS, _FIN = (
 )
 
 
+def anotacion(nivel: str, texto: str, **propiedades: object) -> str:
+    """Un comando `::nivel ...::texto` de GitHub Actions, con sus valores escapados.
+
+    El escape es el de `@actions/core`: `%`, `\r` y `\n` en el texto y, además, `:` y
+    `,` en las propiedades. Hasta el 2026-12-27 no había: un salto de línea en un mensaje
+    cortaba la anotación, lo que siguiera con forma de `::comando::` se ejecutaba, y una
+    coma en el nombre de un archivo partía `file=`."""
+
+    def escapa(valor: object) -> str:
+        return str(valor).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+    props = ",".join(
+        f"{k}={escapa(v).replace(':', '%3A').replace(',', '%2C')}"
+        for k, v in propiedades.items()
+        if v
+    )
+    return f"::{nivel}{' ' + props if props else ''}::{escapa(texto)}"
+
+
+def salida_tolerante() -> None:
+    """Un carácter que la consola no sabe escribir sale como `?` y no tumba al juez.
+
+    Con la salida redirigida en Windows (cp1252), el `≤` de un aviso de COD-5 lanzaba
+    `UnicodeEncodeError` fuera de todo `try`: el gate moría a medias con código 1, que se
+    lee como «hay bloqueantes» (2026-12-27). En el CI la salida es UTF-8 y no cambia."""
+    for flujo in (sys.stdout, sys.stderr):
+        if isinstance(flujo, io.TextIOWrapper):
+            flujo.reconfigure(errors="replace")
+
+
+def _en_una_linea(texto: str) -> str:
+    """Para la consola: GitHub ejecuta un `::comando::` en cualquier línea de la salida."""
+    return " ".join(texto.splitlines())
+
+
 def _anotacion_github(h: Hallazgo, juez: str, modo: str) -> str:
     """Anotación de GitHub Actions, para que salga en el diff del PR.
 
@@ -490,11 +537,8 @@ def _anotacion_github(h: Hallazgo, juez: str, modo: str) -> str:
     `::error::` para todo BLOQUEA (lo fija `tests/test_anotaciones.py`).
     """
     nivel = "error" if (modo == "bloqueante" and h.severidad is Severidad.BLOQUEA) else "warning"
-    partes = [f"file={h.archivo}"] if h.archivo else []
-    if h.linea:
-        partes.append(f"line={h.linea}")
-    loc = ",".join(partes)
-    return f"::{nivel} {loc}::[{juez}/{h.regla}] {h.mensaje} — {h.manifestacion}"
+    texto = f"[{juez}/{h.regla}] {h.mensaje} — {h.manifestacion}"
+    return anotacion(nivel, texto, file=h.archivo, line=h.linea)
 
 
 def _informar_estado(resultado: Resultado, en_github: bool) -> None:
@@ -513,8 +557,10 @@ def _informar_estado(resultado: Resultado, en_github: bool) -> None:
         )
         if en_github:
             print(
-                f"::warning::[{resultado.juez}] no comprobo nada: "
-                f"cero hallazgos no equivale a conforme"
+                anotacion(
+                    "warning",
+                    f"[{resultado.juez}] no comprobo nada: cero hallazgos no equivale a conforme",
+                )
             )
 
     for etiqueta, notas in (
@@ -522,12 +568,12 @@ def _informar_estado(resultado: Resultado, en_github: bool) -> None:
         ("no evaluado", resultado.no_evaluado),
     ):
         for nota in notas:
-            print(f"{_GRIS}  {etiqueta}: {nota}{_FIN}")
+            print(f"{_GRIS}  {etiqueta}: {_en_una_linea(nota)}{_FIN}")
             if en_github:
-                print(f"::notice::[{resultado.juez}] {etiqueta}: {nota}")
+                print(anotacion("notice", f"[{resultado.juez}] {etiqueta}: {nota}"))
 
     for s in resultado.supresiones:
-        print(f"{_AMARILLO}  suprimido: {s}{_FIN}")
+        print(f"{_AMARILLO}  suprimido: {_en_una_linea(s)}{_FIN}")
     if resultado.supresiones:
         n = len(resultado.supresiones)
         print(f"{_AMARILLO}  {n} supresión(es) activa(s){_FIN}")
@@ -547,11 +593,12 @@ def _informar_hallazgo(h: Hallazgo, juez: str, modo: str, en_github: bool) -> No
         if (modo != "bloqueante" and h.severidad is Severidad.BLOQUEA)
         else ""
     )
-    print(f"{color}  [{h.severidad.value}] {h.regla}  {h.ubicacion()}{nota}{_FIN}")
-    print(f"           {h.mensaje}")
-    print(f"           {_GRIS}en producción: {h.manifestacion}{_FIN}")
+    ubicacion = _en_una_linea(h.ubicacion())
+    print(f"{color}  [{h.severidad.value}] {h.regla}  {ubicacion}{nota}{_FIN}")
+    print(f"           {_en_una_linea(h.mensaje)}")
+    print(f"           {_GRIS}en producción: {_en_una_linea(h.manifestacion)}{_FIN}")
     if h.arreglo:
-        print(f"           {_GRIS}arreglo: {h.arreglo}{_FIN}")
+        print(f"           {_GRIS}arreglo: {_en_una_linea(h.arreglo)}{_FIN}")
     if en_github:
         print(_anotacion_github(h, juez, modo))
 
@@ -592,6 +639,7 @@ def ejecutar(juez: str, descripcion: str, comprobar: Callable[[Repo, Resultado],
     p.add_argument("--github", action="store_true", help="emitir anotaciones de GitHub Actions")
     args = p.parse_args()
 
+    salida_tolerante()
     en_github = args.github or os.environ.get("GITHUB_ACTIONS") == "true"
     resultado = Resultado(juez=juez, descripcion=descripcion)
     comprobar(Repo(args.repo), resultado)

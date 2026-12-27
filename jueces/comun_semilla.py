@@ -54,11 +54,11 @@ from comun_yaml import _sin_comentario
 #      quitarle `semilla` a un repositorio sembrado es un diff visible en una
 #      línea que dice lo que hace, no una ausencia.
 #
-# LA SEMÁNTICA, UNA SOLA Y LA MISMA EN j12, j13, j14 y j16 (desde el 2026-10-25;
+# LA SEMÁNTICA, UNA SOLA Y LA MISMA EN j12, j13, j14, j16 y j17 (desde el 2026-10-25;
 # hasta ese día j16 no leía la clave, j14 trataba la vacía como «todo» y j12/j13
 # como SIN_EVALUAR, y la lista YAML en bloque se leía vacía):
 #
-#   sin `.semilla`           -> NO_APLICA en los cuatro: el alcance se declara.
+#   sin `.semilla`           -> NO_APLICA en los cinco: el alcance se declara.
 #   `.semilla` sin `adopta:` -> adopta TODO (`semilla` e `interfaz`).
 #   `adopta:` con una lista  -> exactamente esas capas, escrita de cualquiera de
 #                               las tres formas:
@@ -69,14 +69,14 @@ from comun_yaml import _sin_comentario
 #                                     - semilla
 #                                     - interfaz
 #                               Lo que NO adopta la capa de un juez: j12 (`semilla`)
-#                               y j13 (`interfaz`) salen NO_APLICA; j14 y j16, cuyas
+#                               y j13 (`interfaz`) salen NO_APLICA; j14, j16 y j17, cuyas
 #                               reglas bloquean lo sembrado desde su fecha, sólo
 #                               AVISAN (`docs/ESTANDAR_CODIGO.md` de la fábrica, línea
 #                               13: «AVISA … en lo que sólo adopta un estándar»). En
-#                               los cuatro se cuenta como SUPRESIÓN cuando apaga algo
+#                               los cinco se cuenta como SUPRESIÓN cuando apaga algo
 #                               que regiría.
 #   `adopta:` vacía          -> `adopta:`, `adopta: []`, `adopta: ""`, `adopta: ,`:
-#                               un error de declaración. Los cuatro lo anotan en
+#                               un error de declaración. Los cinco lo anotan en
 #                               `no_evaluado` con la línea y NO dictaminan
 #                               (SIN_EVALUAR, que en perfil `aplicacion` y modo
 #                               bloqueante detiene el gate). No es una supresión:
@@ -222,7 +222,7 @@ class Adopcion:
         return texto
 
     def motivo_vacia(self, marcador: str = ".semilla") -> str:
-        """El `no_evaluado` de una `adopta:` vacía: el mismo texto en los cuatro jueces."""
+        """El `no_evaluado` de una `adopta:` vacía: el mismo texto en los cinco jueces."""
         return (
             f"`{marcador}:{self.numero}` declara «{(self.linea or '').strip()}» y la lista "
             "está VACÍA: no declara ninguna capa. Este juez no dictamina con una "
@@ -285,6 +285,8 @@ class Siembra:
     fecha: str | None
     vigencia: str
     adopta: bool
+    # La línea de una `fabrica:` que está y no se lee como fecha; "" si no es el caso.
+    ilegible: str = ""
 
     @property
     def vigente(self) -> bool:
@@ -304,11 +306,28 @@ class Siembra:
             return f"sembrado el {self.fecha}, pero declara no adoptar `{capa}`: sólo aviso"
         if self.fecha:
             return f"sembrado el {self.fecha}, antes de la regla del {self.vigencia}: sólo aviso"
+        if self.ilegible:
+            return f"`{marcador}` declara «{self.ilegible}», que no es una fecha AAAA-MM-DD: sólo aviso"
         return f"`{marcador}` sin `fabrica:`: sólo aviso"
+
+    def nota_ilegible(self, marcador: str = ".semilla") -> list[str]:
+        """El `no_evaluado` de una `fabrica:` mal escrita; vacío si se lee o si no está.
+
+        Hasta el 2026-12-27 `fabrica: 30/11/2026` se informaba como «sin `fabrica:`»: un
+        error de tecleo bajaba de BLOQUEA a AVISA sin que nadie pudiera verlo."""
+        if not self.ilegible:
+            return []
+        return [
+            f"`{marcador}` declara «{self.ilegible}», que no es una fecha AAAA-MM-DD: no se "
+            "sabe cuándo se sembró, así que lo que bloquearía por fecha sólo avisa"
+        ]
 
 
 def leer_siembra(texto: str | None, vigencia: str, capa: str = "semilla") -> Siembra:
-    return Siembra(leer_fabrica(texto), vigencia, leer_adopcion(texto).adopta(capa))
+    fecha = leer_fabrica(texto)
+    clave = leer_clave(texto, "fabrica") if fecha is None else None
+    ilegible = clave.linea.strip() if clave else ""
+    return Siembra(fecha, vigencia, leer_adopcion(texto).adopta(capa), ilegible)
 
 
 # ── La maqueta validada: la clave `maqueta:` de `.semilla` ────────────────────
@@ -332,6 +351,11 @@ def leer_siembra(texto: str | None, vigencia: str, capa: str = "semilla") -> Sie
 # su propia clave y no es supresión (2026-11-12).
 
 
+# Las rutas se comparan con las de git, que no llevan `./` ni `/` delante ni comodines.
+# Hasta el 2026-12-27 `./vendor/` y `vendor/**` no casaban con nada y se publicaban igual.
+_ADORNO_DE_RUTA = re.compile(r"^(?:\.?/)+|(?<=/)\*+/?$")
+
+
 def leer_ajeno(texto: str | None) -> list[str]:
     """Prefijos de ruta declarados ajenos, con barra final. Vacío si no hay clave.
 
@@ -340,8 +364,11 @@ def leer_ajeno(texto: str | None) -> list[str]:
     if clave is None:
         return []
     crudo = " ".join((clave.valor, *clave.items))
-    rutas = (p.strip().strip("\"'[]").strip() for p in re.split(r"[,\s]+", crudo))
-    return [r if r.endswith("/") else r + "/" for r in rutas if r and r not in {"/", "./"}]
+    rutas = (
+        _ADORNO_DE_RUTA.sub("", p.strip().strip("\"'[]").strip())
+        for p in re.split(r"[,\s]+", crudo)
+    )
+    return [r if r.endswith("/") else r + "/" for r in rutas if r and r not in {".", "*", "**"}]
 
 
 def leer_maqueta(texto: str | None) -> tuple[int, str] | None:

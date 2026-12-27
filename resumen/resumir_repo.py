@@ -53,6 +53,12 @@ def git(repo, *args):
     return r.stdout if r.returncode == 0 else ""
 
 
+def rutas(repo, *args):
+    """Rutas que imprime git, con `-z`: sin él, una con tildes sale entre comillas y en
+    octal, y el árbol contaba una carpeta con la comilla dentro (2026-12-27)."""
+    return [a.strip("\n") for a in git(repo, *args, "-z").split("\0") if a.strip("\n")]
+
+
 def cortar(texto, n):
     texto = texto.strip()
     return texto if len(texto) <= n else texto[:n].rsplit("\n", 1)[0] + "\n…(cortado)"
@@ -146,8 +152,7 @@ def dependencias(repo, archivos):
 
 
 def mas_modificados(repo):
-    salida = git(repo, "log", "--since=120.days", "--name-only", "--format=")
-    c = collections.Counter(linea for linea in salida.splitlines() if linea.strip())
+    c = collections.Counter(rutas(repo, "log", "--since=120.days", "--name-only", "--format="))
     return "\n".join(f"{n:4d} {a}" for a, n in c.most_common(20)) or "(sin commits en 120 días)"
 
 
@@ -190,9 +195,12 @@ def jueces(repo, ruta_jueces):
     ]
     for r in d.get("resultados") or []:
         if r.get("veredicto") != "OK":
-            h = (r.get("hallazgos") or [{}])[0]
-            msg = str(h.get("mensaje") or h.get("detalle") or h)[:160]
-            lineas.append(f"{r.get('juez')} {r.get('veredicto')}: {msg}")
+            # Sin hallazgos, el motivo es qué no se pudo mirar o por qué no aplica. Hasta el
+            # 2026-12-27 salía `j05 NO_APLICA: {}`.
+            mensajes = [h.get("mensaje") for h in r.get("hallazgos") or []]
+            mensajes += (r.get("no_evaluado") or []) + (r.get("no_aplica") or [])
+            motivo = " ".join(str(mensajes[0]).split())[:160] if mensajes else "sin motivo"
+            lineas.append(f"{r.get('juez')} {r.get('veredicto')}: {motivo}")
     return "\n".join(limpio(lineas))
 
 
@@ -201,7 +209,7 @@ def resumir(repo, ruta_jueces=None):
     commit = git(repo, "rev-parse", "HEAD").strip()
     if not commit:
         raise ValueError(f"{repo} no es un repositorio git con commits")
-    archivos = [a for a in git(repo, "ls-files").splitlines() if a]
+    archivos = rutas(repo, "ls-files")
     datos = {
         "arbol": arbol(archivos),
         "comandos": comandos(repo),
@@ -232,7 +240,7 @@ def main():
         try:
             r = resumir(ruta, a.jueces)
         except (ValueError, OSError, subprocess.SubprocessError) as e:
-            print(f"SALTA {ruta}: {e}")
+            print(f"SALTA {ruta}: {e}", file=sys.stderr)  # stdout es el JSON del resumen
             continue
         tam = len(json.dumps(r, ensure_ascii=False))
         if not a.registrar:

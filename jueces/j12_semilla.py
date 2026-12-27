@@ -545,9 +545,10 @@ def _auditoria_siempre(repo: Repo, r: Resultado, texto_marcador: str) -> None:
         return
     siembra = leer_siembra(texto_marcador, VIGENCIA_AUDITORIA, CAPA)
     contexto = siembra.contexto(CAPA, MARCADOR)
+    r.no_evaluado += siembra.nota_ilegible(MARCADOR)
     for falta in faltas:
         mensaje = f"{falta.mensaje} ({contexto})"
-        if siembra.nuevo:
+        if siembra.nuevo and not falta.solo_avisa:
             r.bloquea(
                 "AUD-1", falta.archivo, mensaje, MANIFESTACION_AUDITORIA, arreglo=ARREGLO_AUDITORIA
             )
@@ -746,6 +747,7 @@ def _maqueta(repo: Repo, r: Resultado) -> None:
             _MANIFESTACION_MAQ,
             arreglo=arreglo,
         )
+        _sin_negocio(repo, r)  # MAQ-2 no depende de la procedencia (2026-12-27)
         return
     filas = list(_FILA_HASH.finditer(procedencia))
     r.comprobo(f"MAQ-1: {len(filas)} archivo(s) de la cara de la maqueta contra su sha256")
@@ -764,8 +766,10 @@ def _maqueta(repo: Repo, r: Resultado) -> None:
             continue
         # Con `\r\n` pasado a `\n`, como SEM-1 y como `siembra/maqueta.py`: git cambia los
         # finales de línea al hacer checkout, y eso no es editar la cara.
-        actual = hashlib.sha256(repo.ruta(ruta).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-        if actual != f.group("sha"):
+        actual = _huella(repo.ruta(ruta))
+        if actual is None:
+            r.no_evaluado.append(f"MAQ-1: {ruta}: no se pudo leer.")
+        elif actual != f.group("sha"):
             r.avisa(
                 "MAQ-1",
                 ruta,
@@ -779,6 +783,9 @@ def _maqueta(repo: Repo, r: Resultado) -> None:
 
 _TABLA = re.compile(r"\bcreate\s+table\b", re.IGNORECASE)
 _COMENTARIO_SQL = re.compile(r"/\*[\s\S]*?\*/|--[^\n]*")
+# Las migraciones que instala el patrón `movil` de la fábrica (`NNNN_movil.sql` y
+# `NNNN_movil_sesion.sql`): traen un CREATE TABLE y no son negocio (2026-12-27).
+_SQL_DE_PATRON = re.compile(r"/\d{4}_movil(?:_sesion)?\.sql$")
 
 
 def _sin_negocio(repo: Repo, r: Resultado) -> None:
@@ -792,12 +799,17 @@ def _sin_negocio(repo: Repo, r: Resultado) -> None:
     aplicación ESTÁ así, y es lo correcto hasta que empieza el porte (decisión de Luis
     Monsalve del 2026-12-14: aviso primero).
     """
+    # Con el índice ilegible, «ninguna tabla» sería cero de cero (2026-12-27).
+    if motivo := repo.indice_roto():
+        r.no_evaluado.append(f"MAQ-2: {motivo}: no se sabe si hay tablas propias en `db/`.")
+        return
     propios = [
         v
         for v in repo.versionados()
         if v.startswith("db/")
         and v.endswith(".sql")
         and not v.rsplit("/", 1)[-1].startswith("0000_")
+        and not _SQL_DE_PATRON.search(v)
     ]
     tablas = sum(
         len(_TABLA.findall(_COMENTARIO_SQL.sub(" ", repo.texto(v) or ""))) for v in propios
