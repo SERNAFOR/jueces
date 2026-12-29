@@ -38,7 +38,7 @@ alguien se queda atrás.
 
 **Los comandos no viven aquí.** El procedimiento —fusionar a `main`, crear el
 tag anotado, reapuntar el móvil, qué comprobar después— está escrito **una sola
-vez**, en `docs/publicar-los-jueces.md` de `coipo_master_produccion` (privado: es
+vez**, en `docs/publicar-los-jueces.md` de `SERNAFOR/master_produccion` (privado: es
 la fábrica, no este repositorio). Este archivo conserva la **política**, que es
 lo que no cambia aunque cambien los pasos.
 
@@ -139,7 +139,7 @@ del gate que describían un estado ya superado.
 **Radio de explosión, medido antes de publicar:** los cuatro `uses:` de la flota
 —`coipo_atraso_personal` (`ci.yml` y `deploy.yml`) y la plantilla de
 `semilla/ESQUELETO`— iban en `modo: advisory`, así que `v2` no puede poner rojo
-el despliegue de nadie. `coipo_prensa2` fija un SHA y no se ve afectada.
+el despliegue de nadie. `SERNAFOR/prensa2` fija un SHA y no se ve afectada.
 
 ### `v2.0.1`, 2026-09-08 — y `v2.0.0` está ROTA
 
@@ -177,7 +177,7 @@ defectos suyos; `v2.0.3` cierra lo que salió de una revisión adversaria de 40
 hallazgos sobre el motor entero. Todo compatible: ningún repositorio cambia de
 veredicto, salvo dos casos que estaban mal:
 
-- `coipo_n8n` pasa de rojo a `NO_APLICA` en `j11`: software de terceros —compose
+- `SERNAFOR/n8n` pasa de rojo a `NO_APLICA` en `j11`: software de terceros —compose
   sin `build:` y ni una línea de Python— no tiene que escribir un `/health`; lo
   expone la imagen y lo vigila el healthcheck. Las tres condiciones a la vez: un
   repositorio vacío sigue sin ser N/A.
@@ -332,7 +332,7 @@ SyntaxError: Unexpected identifier 'estilos'
 **Radio de explosión de `v2.0.7`, que es lo que importa aquí:** el tag estuvo
 vigente unos veinte minutos y ningún repositorio de la flota corrió
 `verificar:banner` en esa ventana —`coipo_atraso_personal` no llegó a ese paso y
-`coipo_prensa2` fija SHA—. El único que lo ejecutó fue el CI de la propia fábrica,
+`SERNAFOR/prensa2` fija SHA—. El único que lo ejecutó fue el CI de la propia fábrica,
 que es exactamente donde tenía que aparecer: el job `semilla-materializada`
 siembra un proyecto y le corre lo que correrá su aplicación.
 
@@ -371,7 +371,7 @@ Qué pasó, en orden, porque la secuencia es la lección:
    (`>=2.0.52,<2.2` en vez de un rango abierto), tras dos averías de producción en la
    misma semana causadas por SQLAlchemy 2.1.
 2. Se actualizó el fichero en `semilla/CONGELADO/` **y** en las dos aplicaciones que lo
-   usan, `coipo_api` y `coipo_atraso_personal`. Los tres quedaron byte a byte idénticos.
+   usan, `SERNAFOR/api` y `coipo_atraso_personal`. Los tres quedaron byte a byte idénticos.
 3. **No se volvió a sellar.** Así que el lock publicado seguía describiendo el contenido
    anterior.
 4. `j12` hizo exactamente su trabajo: `[BLOQUEA] SEM-1 backend/requirements-base.txt`,
@@ -383,9 +383,9 @@ eran idénticos, así que «está editada» sonaba a error del juez. No lo era. 
 compara la app contra la semilla: la compara contra el lock**, que es lo único que viaja
 al CI de cada aplicación. La semilla y las apps se habían movido juntas y el lock se
 había quedado atrás — que es literalmente el fallo que el paso «El semilla.lock publicado
-esta al dia» de `coipo_master_produccion` existe para cazar, y lo cazó.
+esta al dia» de `SERNAFOR/master_produccion` existe para cazar, y lo cazó.
 
-Nota para quien busque el lock: **no está en `coipo_master_produccion`.** Vive aquí,
+Nota para quien busque el lock: **no está en `SERNAFOR/master_produccion`.** Vive aquí,
 porque tiene que ser público para que lo lea el CI de cada app. Buscarlo en la fábrica y
 no encontrarlo hizo perder tiempo.
 
@@ -505,21 +505,21 @@ Medido sobre los mismos 88 repositorios, `main` (`1a2d589`) contra la rama,
 perfil `aplicacion`, modo bloqueante:
 
 - **63 `BLOQUEA` desaparecen, todos explicados:** 13 `G8-4` de
-  `# MINIO_ACCESS_KEY=<usuario>` (un identificador, no un secreto: `coipo_n8n` y
-  `coipo_prensa2` quedan en verde); 50 `G8-9` «no se encontró `/health`»: 3 porque
+  `# MINIO_ACCESS_KEY=<usuario>` (un identificador, no un secreto: `SERNAFOR/n8n` y
+  `SERNAFOR/prensa2` quedan en verde); 50 `G8-9` «no se encontró `/health`»: 3 porque
   el `/health` lo responde el nginx interno con `return 200` (`coipo_tv`,
-  `coipo_boton_rojo`, `coipo_prevension_ministerial`), 2 porque un
+  `SERNAFOR/boton_rojo`, `SERNAFOR/prevension_ministerial`), 2 porque un
   `location /health` del nginx interno hace de proxy y se anota como no verificado
-  (`coipo_pgbackrest`, `coipo_seguimiento_madera`), y 45 porque el repositorio no
+  (`SERNAFOR/pgbackrest`, `SERNAFOR/seguimiento_madera`), y 45 porque el repositorio no
   tiene compose y pasa a «no evaluado», como en `j01` y `j06` (SIN_EVALUAR, que en
   perfil `aplicacion` bloqueante sigue saliendo 1).
-- **1 `BLOQUEA` nuevo:** `UI-3` en `coipo_prevension_ministerial`. Su `.semilla`
+- **1 `BLOQUEA` nuevo:** `UI-3` en `SERNAFOR/prevension_ministerial`. Su `.semilla`
   declara `adopta:` como lista YAML en bloque (`- interfaz`), que `main` leía VACÍA
   y dejaba a `j13` en SIN_EVALUAR; leída bien, `j13` juzga lo que el repositorio
   declara. Su `exit` no cambia (1 → 1) y su `deploy.yml` corre en `advisory`.
 - `coipo_atraso_personal` no cambia: 1 `BLOQUEA` (`j12`) antes y después.
-- Avisos nuevos (`G8-7`, `OPS-1`) en `coipo_cron_master` y
-  `coipo_seguimiento_madera`, cuyos compose el parser ahora entiende.
+- Avisos nuevos (`G8-7`, `OPS-1`) en `SERNAFOR/cron_master` y
+  `SERNAFOR/seguimiento_madera`, cuyos compose el parser ahora entiende.
 
 Por la letra de «Cuándo toca una mayor nueva», ese `BLOQUEA` nuevo hace de esto
 una mayor; por la enmienda, es un veredicto que cambia en una aplicación que no
@@ -535,7 +535,7 @@ pidió ser juzgado es `vN.x`.
 ### `v2.0.15`, 2026-11-12 — la maqueta validada, `FAB-9` y `ajeno:`
 
 Decidido por Luis Monsalve el 2026-11-12, tras ver que la fábrica destruía las maquetas
-que el cliente ya había validado (`coipo_catastro_equipo`, `coipo_gobernanza_curso`):
+que el cliente ya había validado (`SERNAFOR/catastro_equipo`, `coipo_gobernanza_curso`):
 
 - **`maqueta:` en `.semilla`** (la escribe `sembrar.py --maqueta` de la fábrica): `j13`
   sale `NO_APLICA` **sin** contar supresión, `j16` no mide `maqueta/` ni
@@ -553,8 +553,8 @@ rama, perfil `aplicacion`, con `j12`, `j13`, `j14` y `j16`, sin ninguno sin medi
   que la regla existiera. Eso es mayor nueva; se corrigió la vigencia, no el número.
 - **Segunda medición, con vigencia del 2026-11-13: 0 `BLOQUEA` nuevos.** Cambian 8
   veredictos de `j14` de `OK` a `HALLAZGOS`, todos por avisos de `FAB-9`
-  (`coipo_catastro_equipo`, `coipo_catastro_equipos`, `coipo_catastro_incendio`,
-  `coipo_firms`, `coipo_gobernanza_curso2`, `coipo_pee_visor`, `coipo_presupuesto_erp`,
+  (`SERNAFOR/catastro_equipo`, `coipo_catastro_equipos`, `SERNAFOR/catastro_incendio`,
+  `SERNAFOR/firms`, `SERNAFOR/gobernanza_curso2`, `SERNAFOR/pee_visor`, `SERNAFOR/presupuesto_erp`,
   `coipo_silvicultura`); la cuenta de bloqueantes de cada uno es la misma antes y después.
 
 Por la enmienda del 2026-10-25, un juez que sólo bloquea lo sembrado desde su vigencia y
@@ -576,10 +576,10 @@ tests que se siembran?». Él autorizó la publicación ese mismo día.
 Radio medido con `flota/consumidores.py --lock-candidato`, comparando el lock de `v2`
 (`47677eb`) con el candidato. El resultado es idéntico: 4 en rojo y 1 que frenaría el
 despliegue, los mismos de hoy (`coipo_api`, `coipo_atraso_personal`, `coipo_avisete`,
-`coipo_visor_saff`, por piezas editadas). Hay **0 `BLOQUEA` nuevos**.
+`SERNAFOR/visor_saff`, por piezas editadas). Hay **0 `BLOQUEA` nuevos**.
 
 `COD-4` se calibró sobre los 91 repositorios `coipo*` del disco y dio 2 avisos, los dos
-reales (`coipo_atraso_personal`, `coipo_avisete`). Suite: 327 pruebas.
+reales (`coipo_atraso_personal`, `SERNAFOR/avisete`). Suite: 327 pruebas.
 
 ### `v2.0.17`, 2026-11-14 — `test_guards.py` en el lock
 
@@ -591,7 +591,7 @@ aplicación sembrada antes no recibe ningún hallazgo nuevo.
 
 El radio, medido con `consumidores.py --lock-candidato`, da lo mismo con el lock de `v2`
 (`v2.0.16`) que con el candidato. Siguen los 4 rojos de antes (`coipo_api`,
-`coipo_atraso_personal`, `coipo_avisete`, `coipo_visor_saff`), con PR abierto o con una
+`coipo_atraso_personal`, `SERNAFOR/avisete`, `SERNAFOR/visor_saff`), con PR abierto o con una
 decisión pendiente. **0 `BLOQUEA` nuevos.**
 
 ### `v2.0.18`, 2026-11-14 — conservación permanente
@@ -644,7 +644,7 @@ Commits anteriores a esta tanda:
 - `5c84057` — `j12`: `SEM-2` para `backend/paquetes-sistema.txt`, y el lock de la semilla
   del 2026-11-20.
 - `c73a20c` — `semilla.lock`: `test_guards` y `test_log_inmutable` desde
-  `coipo_informe_sapif`.
+  `SERNAFOR/informe_sapif`.
 - `c347f53` — repositorio público: sin el detalle de secretos de otra aplicación ni IPs
   internas (la redacción de P0; no se deshace).
 
@@ -672,7 +672,7 @@ copia suya con los archivos en el índice; `main` antes de la tanda (`c347f53`) 
 final. **BLOQUEA: 180 → 183** (sobre los 88 de la línea base: 141 → 144); **AVISA: 555 →
 613**. Los tres `BLOQUEA` nuevos, uno por uno:
 
-- `coipo_app`, **0 → 1**: `UI-3` sin tema oscuro. Declara `adopta: semilla, interfaz` y su
+- `SERNAFOR/app`, **0 → 1**: `UI-3` sin tema oscuro. Declara `adopta: semilla, interfaz` y su
   CSS no tiene ni una regla de tema oscuro. **Es un repositorio verde que pasa a rojo**
   (consume `@v2` en advisory en sus tres workflows, así que su build no se rompe). Por la
   letra de «Cuándo toca una mayor nueva», eso es mayor nueva; el precedente de `v2.0.14`
@@ -777,7 +777,7 @@ prueba de su CI).
 ### `v2.0.22`, 2026-11-22 — tres falsos positivos que aparecieron al alinear el IAM
 
 Autorizada por Luis Monsalve el 2026-11-22, en el plan aprobado ese día para llevar
-`coipo_usuarios` (el IAM) al estándar de la fábrica («el tag v2.0.21 y mover v2»: la otra
+`SERNAFOR/usuarios` (el IAM) al estándar de la fábrica («el tag v2.0.21 y mover v2»: la otra
 publicación del día tomó ese número y esta pasa a `v2.0.22`). **Reversión:** antes de este tag
 `v2` apuntaba a `1e395cc57e8e27282c5670131b280d3442595440` (`v2.0.21`). El tag se crea sólo con
 `Autotest` en verde sobre su commit.
@@ -896,7 +896,7 @@ Tag anotado de Luis, del 2026-11-26 a las 17:35, sobre
 healthchecks cada 60 s»). El tag anterior es `v2.0.25` (`9de642c`). Lo que entra es un solo
 commit, `8a98f9c`: el resellado por la tanda R7 de la fábrica (healthchecks cada 60 s con
 `start_interval` 5 s, `start_period` 60 s y 3 reintentos, `8ff2342` de
-`coipo_master_produccion`). En el lock cambia una huella, la de
+`SERNAFOR/master_produccion`). En el lock cambia una huella, la de
 `docker-compose.fragmento.yml`, y el lock anterior entra al historial como el bloque
 `vigente_hasta: 2026-11-26`, que pasa de 20 a 21 bloques. No toca ningún juez.
 
@@ -937,7 +937,7 @@ avisa.
 **Radio, medido con `flota/consumidores.py`** el 2026-11-29: sobre la organización entera
 antes de resellar (34 consumidores del gate, 2 en `bloqueante`, ninguno sembrado) y, con el
 lock y el historial ya escritos, sobre las 21 sembradas que `j12` juzga más
-`coipo_calificaciones_incendio`: **ninguna frena un despliegue**. 19 sólo AVISAN
+`SERNAFOR/calificaciones_incendio`: **ninguna frena un despliegue**. 19 sólo AVISAN
 (atrasadas, o una ruta propia que la semilla selló después) y 2 tienen un `BLOQUEA` en
 `advisory` que no viene de este lock: `coipo_api` (`backend/tests/conftest.py` y
 `test_la_semilla_importa.py`) y `coipo_informe_sapif` (`backend/Dockerfile`) no coinciden
@@ -1072,7 +1072,7 @@ el arreglo. Las dos reglas están en `j01` y las dos AVISAN:
 
 - **`DK-6`.** Todo paquete de un `requirements.txt` (con sus `-r`) está fijado en el
   `requirements.lock` de al lado, si algún Dockerfile instala ese lock. Avisa en los dos
-  estados rotos reales (`coipo_app@4109168`: `boto3`, `python-pptx`;
+  estados rotos reales (`SERNAFOR/app@4109168`: `boto3`, `python-pptx`;
   `coipo_silvicultura@c5903df`: nueve paquetes) y calla en su arreglo. Primera versión con
   un falso positivo medido y corregido antes de publicar: `coipo_boton_rojo` copia un lock
   que no instala.
@@ -1097,9 +1097,9 @@ tapando el «no pude mirarlo» de `j01`.
    sobre 110 repositorios del disco: **0 `BLOQUEA` nuevos**, 28 avisos nuevos, y los
    únicos veredictos que cambian son `OK` → `HALLAZGOS` por esos avisos: las 8 apps
    arregladas ese día (la reversión) y 10 cuyo último commit es el reemplazo de IP y que
-   se caerán en su próximo despliegue (`coipo_api`, `coipo_camara_deteccion`,
-   `coipo_firms`, `coipo_pee_visor`, `coipo_saff_paralelo`, `coipo_visor_saff`,
-   `coipo_visor_sidco`, `estadistica_incendio`, `COIPO_NEXE`, `coipo_sic_control`).
+   se caerán en su próximo despliegue (`SERNAFOR/api`, `SERNAFOR/camara_deteccion`,
+   `SERNAFOR/firms`, `SERNAFOR/pee_visor`, `SERNAFOR/saff_paralelo`, `SERNAFOR/visor_saff`,
+   `SERNAFOR/visor_sidco`, `estadistica_incendio`, `COIPO_NEXE`, `SERNAFOR/sic_control`).
 
 Suite: 581 pruebas en verde; mutación vista en rojo (`DK-6` desactivada: 2 fallos; `SQL-1`:
 3; la guarda del compose: 1); calibración inversa (`--perfil encuadre_operativo --modo

@@ -64,7 +64,7 @@ jueces son Python de biblioteca estándar y no llevan secretos, así que
 publicarlos no expone nada.
 
 Los hallazgos, el registro de puertos y los decretos siguen **privados** en
-`coipo_master_produccion`.
+`SERNAFOR/master_produccion`.
 
 > **Regla dura, consecuencia de lo anterior:** los fixtures de las pruebas son
 > **sintéticos**. Nunca se copia un archivo de un repositorio privado de CONAF a
@@ -101,7 +101,7 @@ comprueba que ninguno se quede sin decirlo. (Hasta el 2026-11-25 esta línea dec
 `arreglos-auditoria-2026-10-25`, perfil `aplicacion` y modo bloqueante, sobre los
 **88** repositorios `coipo*`/`COIPO*` con git de `D:\GitHub` (no son 88
 aplicaciones: entran la fábrica, este repositorio y copias de prueba): **40** sin
-ningún `BLOQUEA` y **14** que salen 0; `coipo_n8n` y `coipo_prensa2`, los dos de
+ningún `BLOQUEA` y **14** que salen 0; `SERNAFOR/n8n` y `SERNAFOR/prensa2`, los dos de
 calibración, en verde; 131 `BLOQUEA` en total. El detalle por repositorio y juez, y
 lo que cambió respecto de `main`, está en `docs/VERSIONADO.md` (`v2.0.14`).
 
@@ -114,7 +114,7 @@ advisory sobre los **24** repositorios `coipo_*`/`COIPO_*` del disco. `j13_inter
 **BLOQUEA** desde la firma del estándar (2026-09-07) y sólo juzga a quien lo
 **declara**: hoy `coipo_atraso_personal` (todo) y `coipo_prensa2` (`adopta:
 interfaz`). Tras esta medición se corrigió un falso positivo de `j11` sobre
-`coipo_n8n` (software de terceros sin Python propio), que aparecía con 1.
+`SERNAFOR/n8n` (software de terceros sin Python propio), que aparecía con 1.
 
 | Repositorio | Bloquea | Avisa | Qué encuentra |
 |---|---:|---:|---|
@@ -137,7 +137,7 @@ sólo dos son aplicaciones. Los repositorios con 5–7 comprobaciones no están 
 sanos que los de 18: son los que el gate apenas puede mirar.
 
 Cada uno de esos 12 bloqueantes es un defecto real y verificable, no una
-preferencia de estilo. Y `coipo_n8n` en verde es tan importante como los rojos:
+preferencia de estilo. Y `SERNAFOR/n8n` en verde es tan importante como los rojos:
 es la prueba de que el juez no dispara sobre el repositorio que hizo las cosas
 bien.
 

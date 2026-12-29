@@ -28,7 +28,7 @@ una regla que alguien se inventó, y este archivo es lo que lo hace visible.
 | `SEG-N` | El estándar de seguridad del molde: cada regla atada al hallazgo de la auditoría de seguridad de la semilla del 2026-11-29 que la originó (decisión de Luis Monsalve de ese día: la regresión se impide «con estándar, pruebas y un juez nuevo») | `docs/ESTANDAR_SEGURIDAD.md`, §SEG-N |
 | otros | **sin fuente escrita todavía** | ver la columna «fuente» |
 
-Todos viven en `coipo_master_produccion`, que es privado; el `semilla.lock` viaja además
+Todos viven en `SERNAFOR/master_produccion`, que es privado; el `semilla.lock` viaja además
 aquí. Este repositorio es público y por eso los **cita**, no los copia.
 
 > **Corregido el 2026-11-25.** Esta tabla declaraba un prefijo `H-N` («Hallazgo N del
@@ -133,7 +133,7 @@ y `tests/test_reglas_citadas.py` lo verifica: si una regla de esta tabla llama a
 `SEM-1` y las `UI-N` se encienden con el mismo archivo, `.semilla`, y eso las
 tenía cableadas al mismo interruptor: declarar una encendía la otra.
 
-Se rompió al intentar declararlo en un repositorio real. `coipo_prensa2` puede y
+Se rompió al intentar declararlo en un repositorio real. `SERNAFOR/prensa2` puede y
 debe cumplir el estándar de interfaz, pero **nunca se sembró**: ocho de sus
 archivos coinciden en ruta con `semilla.lock` sin venir de ahí —su propio
 `backend/Dockerfile`, su propio `frontend/nginx.conf`, su `requirements.txt`—.
@@ -149,7 +149,7 @@ que ningún `.semilla` escrito antes de esto cambia de veredicto.
 lee `leer_adopcion` de `jueces/comun_semilla.py`, y su comentario es la versión
 larga). Hasta ese día cada juez la interpretaba distinto —`j16` no la leía, `j14`
 trataba la vacía como «todo», `j12`/`j13` como SIN_EVALUAR— y la lista YAML en
-bloque se leía vacía (el caso real de `coipo_prevension_ministerial`):
+bloque se leía vacía (el caso real de `SERNAFOR/prevension_ministerial`):
 
 | `.semilla` dice | Resultado |
 |---|---|
@@ -251,8 +251,8 @@ bloquea citando un documento que no está donde dice.
 La Guía 8 pide 503 cuando `/health` no puede hablar con la base. `DOCKER.md`
 pide que `app` dependa del backend con `condition: service_healthy`. **Juntas,
 cualquier fallo del backend tumba el sitio entero en vez de degradarlo**, así que
-tres implementaciones independientes —`coipo_prensa2`, `COIPO_ENTREGA_PLANTA` y
-`coipo_dendroenergia`— eligieron 200 con el estado en el cuerpo, y las tres lo
+tres implementaciones independientes —`SERNAFOR/prensa2`, `COIPO_ENTREGA_PLANTA` y
+`SERNAFOR/dendroenergia`— eligieron 200 con el estado en el cuerpo, y las tres lo
 dejaron escrito. El estándar va perdiendo 3 a 0 contra el código de producción.
 
 Por eso `G8-11` **avisa y no bloquea**: el hueco real es que el smoke test

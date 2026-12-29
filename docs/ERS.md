@@ -468,7 +468,7 @@ referencia en `docs/ESTADO.md` de la fábrica cuando la tiene.
   explica que `j03`, `j04`, `j07` y `j10` vienen de un diseño en cuarentena que nunca se escribió, y
   que `j15` existe sólo en una rama de rescate y nunca se publicó.
 - **Procedimiento de publicación y documentos fuente fuera del repositorio. Abierto, por diseño.**
-  Siguen en `coipo_master_produccion` (`docs/publicar-los-jueces.md`, citado en el «Aviso
+  Siguen en `SERNAFOR/master_produccion` (`docs/publicar-los-jueces.md`, citado en el «Aviso
   permanente» de `docs/ESTADO.md`); desde aquí no se puede verificar que las reglas citadas digan lo
   que el catálogo afirma.
 - **Estado posterior a `v2.0.14` sin entrada en el versionado. Resuelto:** `docs/VERSIONADO.md`
