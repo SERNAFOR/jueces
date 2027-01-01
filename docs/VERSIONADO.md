@@ -1155,6 +1155,21 @@ inversa con salida 0, y el run de `Autotest` 48623384445 con `el-reusable-lo-val
 en verde. **Reversión:** antes `v2` apuntaba a `d79072f385700acd8c0f2e1a5deb77d13db53e7c`
 (`v2.0.31`). `sic_control` fija `v2.0.32` en sus dos líneas y no depende del móvil.
 
+### `v2.0.44`, 2027-01-01 — resellado: las imágenes base nuevas
+
+Sólo cambia el lock, con la fábrica `ff526f4`; ningún juez cambia. Dos huellas distintas,
+`backend/Dockerfile` (python 3.14.11) y `frontend/Dockerfile` (node 26 y nginx 1.30.9), para
+bajar las vulnerabilidades altas con arreglo de la aplicación sembrada de 35 a 10. El
+historial suma un bloque (34).
+
+**Radio medido** con `flota/consumidores.py --por-ficha` y el lock candidato: 20 aplicaciones sólo
+`AVISA`, 2 en rojo que ya lo estaban y 0 con el despliegue frenado. Ninguna huella aceptada antes deja de
+aceptarse.
+
+**`v2` se movió a esta versión el 2027-01-01** (autorizado por Luis Monsalve ese día). **Reversión:**
+antes `v2` apuntaba a `397c3fb` (`v2.0.43`). Esta entrada se escribió después del tag: la Autotest de
+ese commit salió en rojo por faltar ella, y por nada más.
+
 ### `v2.0.43`, 2026-12-27 — auditoría integral y resellado
 
 Falsos rojos, falsos verdes que avisan y fallos del motor (`245f4e8`), más el lock de la
